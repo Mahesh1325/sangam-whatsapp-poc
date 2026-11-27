@@ -12,10 +12,10 @@ if (process.env.NO_PROXY) {
   process.env.NO_PROXY = '127.0.0.1,localhost';
 }
 
-const PYTHON_EXE = path.join(__dirname, '../../voice-engine/.venv/Scripts/python.exe');
-const ENGINE_SCRIPT = path.join(__dirname, '../../voice-engine/engine.py');
-const ENGINE_LOG = path.join(__dirname, '../../voice-engine/engine.log');
-const SAMPLES_DIR = path.join(__dirname, '../../sarvam_samples');
+const PYTHON_EXE = path.resolve(__dirname, '../../voice-engine/.venv/Scripts/python.exe');
+const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
+const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
+const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
 
 let engineProcess = null;
