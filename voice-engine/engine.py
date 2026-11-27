@@ -88,15 +88,12 @@ def get_or_load_wav2vec_model():
         raise RuntimeError(f"Wav2Vec2 Tamil model directory not found at: {WAV2VEC_DIR}")
 
     processor = AutoProcessor.from_pretrained(WAV2VEC_DIR)
-    raw_model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
-    
-    # INT8 Dynamic Quantization on CPU for minimum RAM (~180MB) and fast SIMD execution
-    q_model = torch.quantization.quantize_dynamic(raw_model, {torch.nn.Linear}, dtype=torch.qint8)
-    q_model.eval()
+    model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
+    model.eval()
 
     bundle = {
         "processor": processor,
-        "model": q_model,
+        "model": model,
         "type": "wav2vec2"
     }
 
@@ -104,7 +101,7 @@ def get_or_load_wav2vec_model():
     loaded_models[cache_key] = bundle
     loaded_models["wav2vec2"] = bundle
     loaded_models["wav2vec2-tamil"] = bundle
-    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s (INT8 Quantized)")
+    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s (Pure FP32)")
     return bundle
 
 @asynccontextmanager
@@ -172,10 +169,10 @@ def list_models():
             "provider": "Self-Hosted CPU",
             "type": "wav2vec2",
             "size": "~360 MB",
-            "memory": "~180 MB RAM (INT8)",
+            "memory": "~360 MB RAM (FP32)",
             "is_loaded": "ai4bharat/indicwav2vec-tamil" in loaded_models,
             "badge": "Sub-Second CTC",
-            "description": "Non-autoregressive Wav2Vec2 CTC acoustic model fine-tuned on native Tamil speech. Single-pass decoding without hallucination.",
+            "description": "Non-autoregressive Wav2Vec2 CTC acoustic model fine-tuned on native Tamil speech. Pure FP32 precision with single-pass decoding.",
         },
         {
             "id": "gemini-3.1-flash-lite",
@@ -244,7 +241,7 @@ async def transcribe_audio(
             resolved_model_id = "ai4bharat/indicwav2vec-tamil"
             detected_language = "ta"
             lang_confidence = 98.5
-            model_memory_mb = 180.0
+            model_memory_mb = 360.0
 
         else:
             model = get_or_load_whisper_model(model_id)

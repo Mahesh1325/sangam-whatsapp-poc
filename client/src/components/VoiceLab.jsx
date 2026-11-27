@@ -777,7 +777,7 @@ export default function VoiceLab() {
                   AI4Bharat IndicWav2Vec Tamil
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Non-autoregressive Wav2Vec2 CTC model. Single forward pass without hallucination loops (~180 MB RAM).
+                  Non-autoregressive Wav2Vec2 CTC model. Pure FP32 precision with single forward pass (~360 MB RAM).
                 </div>
               </div>
 
@@ -1139,7 +1139,7 @@ export default function VoiceLab() {
                     <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>RAM Memory Occupied</span>
                     {singleResult.type !== 'cloud' && (
                       <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '700' }}>
-                        Model: ~{singleResult.modelMemoryMb || (singleResult.model_id?.includes('wav2vec') ? 180 : (singleResult.model_id?.includes('tiny') ? 150 : 430))} MB
+                        Model: ~{singleResult.modelMemoryMb || (singleResult.model_id?.includes('wav2vec') ? 360 : (singleResult.model_id?.includes('tiny') ? 150 : 430))} MB
                       </span>
                     )}
                   </div>
@@ -1468,7 +1468,7 @@ export default function VoiceLab() {
                       AI4Bharat IndicWav2Vec Tamil
                     </td>
                     <td style={{ padding: '12px' }}>Self-Hosted Local CPU</td>
-                    <td style={{ padding: '12px' }}>~180 MB (INT8)</td>
+                    <td style={{ padding: '12px' }}>~360 MB (FP32)</td>
                     <td style={{ padding: '12px', color: '#8b5cf6', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Instant non-autoregressive CTC decoding, zero hallucination loops on Tamil speech</td>
                   </tr>
