@@ -1135,7 +1135,14 @@ export default function VoiceLab() {
 
                 {/* RAM Memory Footprint */}
                 <div style={{ background: 'var(--surface-elevated)', padding: '14px 16px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>RAM Memory Occupied</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>RAM Memory Occupied</span>
+                    {singleResult.type !== 'cloud' && (
+                      <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '700' }}>
+                        Model: ~{singleResult.modelMemoryMb || (singleResult.model_id?.includes('wav2vec') ? 180 : (singleResult.model_id?.includes('tiny') ? 150 : 430))} MB
+                      </span>
+                    )}
+                  </div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', marginTop: '2px' }}>
                     {singleResult.type === 'cloud' ? '0 MB' : `${singleResult.memoryMb} MB`}
                   </div>
@@ -1150,7 +1157,7 @@ export default function VoiceLab() {
                         }} />
                       </div>
                       <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                        {singleResult.ramPercent || 2.5}% of {Math.round((singleResult.totalSystemMemoryMb || 16384) / 1024)} GB System RAM
+                        Total Process: {singleResult.memoryMb} MB ({singleResult.ramPercent || 2.5}% of {Math.round((singleResult.totalSystemMemoryMb || 16384) / 1024)} GB System RAM)
                       </div>
                     </div>
                   ) : (

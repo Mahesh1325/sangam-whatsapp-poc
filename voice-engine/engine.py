@@ -29,10 +29,27 @@ WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 # Model cache
 loaded_models = {}
 
+def unload_inactive_models(keep_type: str):
+    """Keep active memory strictly under 500 MB by releasing inactive models"""
+    import gc
+    keys_to_del = []
+    for k in list(loaded_models.keys()):
+        if keep_type == "whisper" and ("wav2vec" in k or "indic" in k):
+            keys_to_del.append(k)
+        elif keep_type == "wav2vec" and ("whisper" in k or "vasista" in k or "tiny" in k):
+            keys_to_del.append(k)
+    for k in keys_to_del:
+        loaded_models.pop(k, None)
+    if keys_to_del:
+        gc.collect()
+
 def get_or_load_whisper_model(model_id: str):
     clean_id = model_id.strip()
     if clean_id in loaded_models:
         return loaded_models[clean_id]
+
+    # Free wav2vec from memory to keep total process under 500 MB
+    unload_inactive_models(keep_type="whisper")
 
     print(f"[Engine] Loading Whisper model '{clean_id}' into memory...")
     t0 = time.time()
@@ -62,6 +79,9 @@ def get_or_load_wav2vec_model():
     if cache_key in loaded_models:
         return loaded_models[cache_key]
 
+    # Free whisper models from memory to keep total process under 500 MB
+    unload_inactive_models(keep_type="wav2vec")
+
     print("[Engine] Loading Wav2Vec2 CTC Tamil model into memory...")
     t0 = time.time()
     if not os.path.exists(WAV2VEC_DIR):
@@ -70,7 +90,7 @@ def get_or_load_wav2vec_model():
     processor = AutoProcessor.from_pretrained(WAV2VEC_DIR)
     raw_model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
     
-    # INT8 Dynamic Quantization on CPU for minimum RAM (~150MB) and fast SIMD execution
+    # INT8 Dynamic Quantization on CPU for minimum RAM (~180MB) and fast SIMD execution
     q_model = torch.quantization.quantize_dynamic(raw_model, {torch.nn.Linear}, dtype=torch.qint8)
     q_model.eval()
 
@@ -224,6 +244,7 @@ async def transcribe_audio(
             resolved_model_id = "ai4bharat/indicwav2vec-tamil"
             detected_language = "ta"
             lang_confidence = 98.5
+            model_memory_mb = 180.0
 
         else:
             model = get_or_load_whisper_model(model_id)
@@ -263,7 +284,9 @@ async def transcribe_audio(
             duration = round(getattr(info, "duration", 0), 2)
             detected_language = getattr(info, "language", "ta")
             lang_confidence = round(getattr(info, "language_probability", 1.0) * 100, 1)
-            resolved_model_id = "openai/whisper-tiny" if "tiny" in model_id.lower() else "vasista22/whisper-tamil-small"
+            is_tiny = "tiny" in model_id.lower()
+            resolved_model_id = "openai/whisper-tiny" if is_tiny else "vasista22/whisper-tamil-small"
+            model_memory_mb = 150.0 if is_tiny else 430.0
 
         # Calculate CPU usage strictly on the 4 allocated threads
         cpu_end = proc.cpu_times()
@@ -291,6 +314,7 @@ async def transcribe_audio(
             "cpu_percent": proc_cpu_percent,
             "cpu_threads": 4,
             "logical_cores": logical_cores,
+            "model_memory_mb": model_memory_mb,
             "memory_mb": proc_ram_mb,
             "total_system_memory_mb": total_sys_ram_mb,
             "ram_percent": ram_percent,

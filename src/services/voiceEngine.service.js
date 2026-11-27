@@ -233,6 +233,7 @@ class VoiceEngineService {
       allocatedCpuPercent: data.allocated_cpu_percent || Math.round((data.cpu_percent || 240) / 4),
       cpuThreads: data.cpu_threads || 4,
       logicalCores: data.logical_cores || 8,
+      modelMemoryMb: data.model_memory_mb || (modelId.toLowerCase().includes('wav2vec') ? 180 : (modelId.toLowerCase().includes('tiny') ? 150 : 430)),
       memoryMb: data.memory_mb,
       totalSystemMemoryMb: data.total_system_memory_mb || 16384,
       ramPercent: data.ram_percent || 2.5,
