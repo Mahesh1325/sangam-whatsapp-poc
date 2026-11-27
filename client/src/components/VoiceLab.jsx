@@ -1342,9 +1342,12 @@ export default function VoiceLab() {
                         </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)', fontSize: '11px' }}>
+                          <span>RAM:</span>
+                          <span style={{ color: '#10b981', fontWeight: '600' }}>Model: ~430 MB</span>
+                        </div>
                         <div style={{ fontWeight: '700' }}>
-                          {comparisonResults.vasista?.memoryMb != null ? `${comparisonResults.vasista.memoryMb} MB` : '—'}
+                          {comparisonResults.vasista?.memoryMb != null ? `${comparisonResults.vasista.memoryMb} MB (Process)` : '—'}
                         </div>
                       </div>
                     </div>
@@ -1398,9 +1401,12 @@ export default function VoiceLab() {
                         </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)', fontSize: '11px' }}>
+                          <span>RAM:</span>
+                          <span style={{ color: '#8b5cf6', fontWeight: '600' }}>Model: ~360 MB</span>
+                        </div>
                         <div style={{ fontWeight: '700' }}>
-                          {comparisonResults.indicwav2vec?.memoryMb != null ? `${comparisonResults.indicwav2vec.memoryMb} MB` : '—'}
+                          {comparisonResults.indicwav2vec?.memoryMb != null ? `${comparisonResults.indicwav2vec.memoryMb} MB (Process)` : '—'}
                         </div>
                       </div>
                     </div>
@@ -1454,9 +1460,12 @@ export default function VoiceLab() {
                         </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
-                        <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)', fontSize: '11px' }}>
+                          <span>RAM:</span>
+                          <span style={{ color: '#f59e0b', fontWeight: '600' }}>Model: ~150 MB</span>
+                        </div>
                         <div style={{ fontWeight: '700' }}>
-                          {comparisonResults.tiny?.memoryMb != null ? `${comparisonResults.tiny.memoryMb} MB` : '—'}
+                          {comparisonResults.tiny?.memoryMb != null ? `${comparisonResults.tiny.memoryMb} MB (Process)` : '—'}
                         </div>
                       </div>
                     </div>

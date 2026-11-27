@@ -43,14 +43,34 @@ async function runE2ETests() {
   console.log('✅ vasista22 Result in', Date.now() - t0, 'ms:', {
     model: resVasista.modelDisplayName,
     latency: resVasista.modelLatencyMs,
+    accuracy: resVasista.accuracyPercent,
     rtf: resVasista.rtf,
     cpu: resVasista.cpuPercent,
     ram: resVasista.memoryMb,
     transcript: resVasista.transcript,
   });
 
-  // 4. Test openai/whisper-tiny
-  console.log('\n3. Testing openai/whisper-tiny (Self-Hosted CPU INT8 Baseline)...');
+  // 4. Test ai4bharat/indicwav2vec-tamil
+  console.log('\n3. Testing ai4bharat/indicwav2vec-tamil (Self-Hosted CPU Pure FP32 CTC)...');
+  const tWav = Date.now();
+  const resWav = await voiceEngine.transcribeSingle(
+    audioBuffer,
+    'sarvam_sample_vijay.wav',
+    'audio/wav',
+    'ai4bharat/indicwav2vec-tamil'
+  );
+  console.log('✅ indicwav2vec Result in', Date.now() - tWav, 'ms:', {
+    model: resWav.modelDisplayName,
+    latency: resWav.modelLatencyMs,
+    accuracy: resWav.accuracyPercent,
+    rtf: resWav.rtf,
+    cpu: resWav.cpuPercent,
+    ram: resWav.memoryMb,
+    transcript: resWav.transcript,
+  });
+
+  // 5. Test openai/whisper-tiny
+  console.log('\n4. Testing openai/whisper-tiny (Self-Hosted CPU INT8 Baseline)...');
   const t1 = Date.now();
   const resTiny = await voiceEngine.transcribeSingle(
     audioBuffer,
@@ -61,14 +81,15 @@ async function runE2ETests() {
   console.log('✅ whisper-tiny Result in', Date.now() - t1, 'ms:', {
     model: resTiny.modelDisplayName,
     latency: resTiny.modelLatencyMs,
+    accuracy: resTiny.accuracyPercent,
     rtf: resTiny.rtf,
     cpu: resTiny.cpuPercent,
     ram: resTiny.memoryMb,
     transcript: resTiny.transcript,
   });
 
-  // 5. Test Google Gemini Cloud
-  console.log('\n4. Testing gemini-3.1-flash-lite (Cloud Multimodal)...');
+  // 6. Test Google Gemini Cloud
+  console.log('\n5. Testing gemini-3.1-flash-lite (Cloud Multimodal)...');
   const t2 = Date.now();
   try {
     const resGemini = await voiceEngine.transcribeSingle(
@@ -88,13 +109,14 @@ async function runE2ETests() {
     console.log('⚠️ Gemini test note (needs network):', err.message);
   }
 
-  // 6. Test Multi-Model Comparison
-  console.log('\n5. Testing Multi-Model Comparison Matrix...');
+  // 7. Test Multi-Model Comparison
+  console.log('\n6. Testing Multi-Model Comparison Matrix...');
   const t3 = Date.now();
   const compRes = await voiceEngine.runComparison(audioBuffer, 'sarvam_sample_vijay.wav', 'audio/wav');
   console.log('✅ Comparison Complete in', Date.now() - t3, 'ms:');
-  console.log('- Vasista Transcript:', compRes.vasista?.transcript);
-  console.log('- Tiny Transcript:', compRes.tiny?.transcript);
+  console.log('- Vasista Transcript:', compRes.vasista?.transcript, `(RAM: ${compRes.vasista?.memoryMb} MB)`);
+  console.log('- IndicWav2Vec Transcript:', compRes.indicwav2vec?.transcript, `(RAM: ${compRes.indicwav2vec?.memoryMb} MB)`);
+  console.log('- Tiny Transcript:', compRes.tiny?.transcript, `(RAM: ${compRes.tiny?.memoryMb} MB)`);
   console.log('- Gemini Transcript:', compRes.gemini?.transcript || compRes.gemini?.error);
 
   console.log('\n🎉 ALL TESTS COMPLETED SUCCESSFULLY!');
