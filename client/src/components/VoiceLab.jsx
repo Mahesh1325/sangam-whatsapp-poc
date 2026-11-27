@@ -671,7 +671,7 @@ export default function VoiceLab() {
               2. Select Model to Test
             </h3>
 
-            {/* Model Selection Cards (Clean, user-friendly labels without technical jargon) */}
+            {/* Model Selection Cards with clear Architecture Type and Precision */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px', marginBottom: '18px' }}>
               {/* Option 1: vasista22 Tamil Whisper Small */}
               <div 
@@ -687,16 +687,28 @@ export default function VoiceLab() {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    background: 'rgba(16, 185, 129, 0.2)',
-                    color: '#10b981',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                  }}>
-                    Self-Hosted CPU
-                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(16, 185, 129, 0.2)',
+                      color: '#10b981',
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                    }}>
+                      Self-Hosted CPU
+                    </span>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      color: '#059669',
+                      padding: '3px 6px',
+                      borderRadius: '4px',
+                    }}>
+                      INT8 Quantized
+                    </span>
+                  </div>
                   <span style={{ fontSize: '11px', fontWeight: '600', color: '#10b981' }}>
                     ★ Highest Accuracy
                   </span>
@@ -704,48 +716,15 @@ export default function VoiceLab() {
                 <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
                   vasista22 Tamil Whisper Small
                 </div>
+                <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--accent)', marginTop: '2px' }}>
+                  Type: Autoregressive Transformer
+                </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Fine-tuned specifically for Tamil speech recognition. Runs 100% locally on server CPU (~430 MB RAM).
+                  Fine-tuned specifically for Tamil speech recognition with natural punctuation (~430 MB RAM).
                 </div>
               </div>
 
-              {/* Option 2: OpenAI Whisper Tiny */}
-              <div 
-                onClick={() => setSelectedModel('openai/whisper-tiny')}
-                style={{
-                  background: selectedModel === 'openai/whisper-tiny' ? 'rgba(245, 158, 11, 0.08)' : 'var(--surface-elevated)',
-                  border: selectedModel === 'openai/whisper-tiny' ? '2px solid #f59e0b' : '1px solid var(--border)',
-                  borderRadius: '10px',
-                  padding: '16px',
-                  cursor: 'pointer',
-                  position: 'relative',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    background: 'rgba(245, 158, 11, 0.2)',
-                    color: '#f59e0b',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                  }}>
-                    Self-Hosted CPU
-                  </span>
-                  <span style={{ fontSize: '11px', color: '#f59e0b', fontWeight: '700' }}>
-                    ⚡ Sub-Second Speed
-                  </span>
-                </div>
-                <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
-                  OpenAI Whisper Tiny
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Ultra-lightweight baseline model (~75 MB disk, ~150 MB RAM). Fastest sub-second inference.
-                </div>
-              </div>
-
-              {/* Option 3: AI4Bharat IndicWav2Vec Tamil */}
+              {/* Option 2: AI4Bharat IndicWav2Vec Tamil */}
               <div 
                 onClick={() => setSelectedModel('ai4bharat/indicwav2vec-tamil')}
                 style={{
@@ -759,16 +738,28 @@ export default function VoiceLab() {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    background: 'rgba(139, 92, 246, 0.2)',
-                    color: '#8b5cf6',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                  }}>
-                    Self-Hosted CPU
-                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(139, 92, 246, 0.2)',
+                      color: '#8b5cf6',
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                    }}>
+                      Self-Hosted CPU
+                    </span>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(139, 92, 246, 0.12)',
+                      color: '#7c3aed',
+                      padding: '3px 6px',
+                      borderRadius: '4px',
+                    }}>
+                      Pure FP32
+                    </span>
+                  </div>
                   <span style={{ fontSize: '11px', color: '#8b5cf6', fontWeight: '700' }}>
                     ⚡ Instant CTC Decoding
                   </span>
@@ -776,8 +767,62 @@ export default function VoiceLab() {
                 <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
                   AI4Bharat IndicWav2Vec Tamil
                 </div>
+                <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b5cf6', marginTop: '2px' }}>
+                  Type: Non-Autoregressive CTC Acoustic Model
+                </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Non-autoregressive Wav2Vec2 CTC model. Pure FP32 precision with single forward pass (~360 MB RAM).
+                  Single-pass phonetic decoding without hallucination loops (~360 MB FP32).
+                </div>
+              </div>
+
+              {/* Option 3: OpenAI Whisper Tiny */}
+              <div 
+                onClick={() => setSelectedModel('openai/whisper-tiny')}
+                style={{
+                  background: selectedModel === 'openai/whisper-tiny' ? 'rgba(245, 158, 11, 0.08)' : 'var(--surface-elevated)',
+                  border: selectedModel === 'openai/whisper-tiny' ? '2px solid #f59e0b' : '1px solid var(--border)',
+                  borderRadius: '10px',
+                  padding: '16px',
+                  cursor: 'pointer',
+                  position: 'relative',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(245, 158, 11, 0.2)',
+                      color: '#f59e0b',
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                    }}>
+                      Self-Hosted CPU
+                    </span>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      color: '#d97706',
+                      padding: '3px 6px',
+                      borderRadius: '4px',
+                    }}>
+                      INT8 Quantized
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', color: '#f59e0b', fontWeight: '700' }}>
+                    ⚡ Sub-Second Speed
+                  </span>
+                </div>
+                <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
+                  OpenAI Whisper Tiny
+                </div>
+                <div style={{ fontSize: '11px', fontWeight: '600', color: '#f59e0b', marginTop: '2px' }}>
+                  Type: Lightweight Multilingual Transformer
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  Ultra-lightweight baseline model (~75 MB disk, ~150 MB RAM). Fastest sub-second inference.
                 </div>
               </div>
 
@@ -795,22 +840,37 @@ export default function VoiceLab() {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    background: 'rgba(59, 130, 246, 0.2)',
-                    color: '#3b82f6',
-                    padding: '3px 8px',
-                    borderRadius: '4px',
-                  }}>
-                    Google Cloud
-                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(59, 130, 246, 0.2)',
+                      color: '#3b82f6',
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                    }}>
+                      Google Cloud
+                    </span>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      background: 'rgba(59, 130, 246, 0.12)',
+                      color: '#2563eb',
+                      padding: '3px 6px',
+                      borderRadius: '4px',
+                    }}>
+                      Cloud API
+                    </span>
+                  </div>
                   <span style={{ fontSize: '11px', color: '#3b82f6', fontWeight: '700' }}>
                     🤖 Multimodal + Intent
                   </span>
                 </div>
                 <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
                   Google Gemini 3.1 Flash Lite
+                </div>
+                <div style={{ fontSize: '11px', fontWeight: '600', color: '#3b82f6', marginTop: '2px' }}>
+                  Type: Multimodal Audio Large Language Model
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
                   Direct speech-to-intent analysis. Zero server CPU load, automated English reply & interactive WhatsApp buttons.
@@ -1447,7 +1507,8 @@ export default function VoiceLab() {
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-secondary)' }}>
                     <th style={{ padding: '10px 12px' }}>Model</th>
-                    <th style={{ padding: '10px 12px' }}>Host / Environment</th>
+                    <th style={{ padding: '10px 12px' }}>Model Type / Architecture</th>
+                    <th style={{ padding: '10px 12px' }}>Precision & Host</th>
                     <th style={{ padding: '10px 12px' }}>RAM Footprint</th>
                     <th style={{ padding: '10px 12px' }}>Accuracy Metric</th>
                     <th style={{ padding: '10px 12px' }}>Best Suited For</th>
@@ -1458,8 +1519,13 @@ export default function VoiceLab() {
                     <td style={{ padding: '12px', fontWeight: '600', color: '#10b981' }}>
                       vasista22 Tamil Whisper Small
                     </td>
-                    <td style={{ padding: '12px' }}>Self-Hosted Local CPU</td>
-                    <td style={{ padding: '12px' }}>~430 MB</td>
+                    <td style={{ padding: '12px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(16,185,129,0.15)', color: '#10b981', padding: '2px 6px', borderRadius: '4px' }}>
+                        Autoregressive Transformer
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px' }}>INT8 (CTranslate2) • CPU</td>
+                    <td style={{ padding: '12px', fontWeight: '600' }}>~430 MB</td>
                     <td style={{ padding: '12px', color: '#10b981', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Production self-hosted WhatsApp voice notes with privacy and high Tamil accuracy</td>
                   </tr>
@@ -1467,8 +1533,13 @@ export default function VoiceLab() {
                     <td style={{ padding: '12px', fontWeight: '600', color: '#8b5cf6' }}>
                       AI4Bharat IndicWav2Vec Tamil
                     </td>
-                    <td style={{ padding: '12px' }}>Self-Hosted Local CPU</td>
-                    <td style={{ padding: '12px' }}>~360 MB (FP32)</td>
+                    <td style={{ padding: '12px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(139,92,246,0.15)', color: '#8b5cf6', padding: '2px 6px', borderRadius: '4px' }}>
+                        Non-Autoregressive CTC
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px' }}>Pure FP32 (PyTorch) • CPU</td>
+                    <td style={{ padding: '12px', fontWeight: '600' }}>~360 MB</td>
                     <td style={{ padding: '12px', color: '#8b5cf6', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Instant non-autoregressive CTC decoding, zero hallucination loops on Tamil speech</td>
                   </tr>
@@ -1476,8 +1547,13 @@ export default function VoiceLab() {
                     <td style={{ padding: '12px', fontWeight: '600', color: '#f59e0b' }}>
                       OpenAI Whisper Tiny
                     </td>
-                    <td style={{ padding: '12px' }}>Self-Hosted Local CPU</td>
-                    <td style={{ padding: '12px' }}>~150 MB</td>
+                    <td style={{ padding: '12px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', padding: '2px 6px', borderRadius: '4px' }}>
+                        Autoregressive Transformer
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px' }}>INT8 (CTranslate2) • CPU</td>
+                    <td style={{ padding: '12px', fontWeight: '600' }}>~150 MB</td>
                     <td style={{ padding: '12px', color: '#f59e0b', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Ultra-low resource devices, sub-second transcription, multi-lingual audio triage</td>
                   </tr>
@@ -1485,8 +1561,13 @@ export default function VoiceLab() {
                     <td style={{ padding: '12px', fontWeight: '600', color: '#3b82f6' }}>
                       Google Gemini 3.1 Flash Lite
                     </td>
+                    <td style={{ padding: '12px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(59,130,246,0.15)', color: '#3b82f6', padding: '2px 6px', borderRadius: '4px' }}>
+                        Multimodal Audio LLM
+                      </span>
+                    </td>
                     <td style={{ padding: '12px' }}>Google Cloud API</td>
-                    <td style={{ padding: '12px' }}>0 MB Local</td>
+                    <td style={{ padding: '12px', fontWeight: '600' }}>0 MB Local</td>
                     <td style={{ padding: '12px', color: '#3b82f6', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>End-to-end voice-to-action: direct intent classification and WhatsApp reply button generation</td>
                   </tr>
