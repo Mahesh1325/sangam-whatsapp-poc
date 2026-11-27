@@ -1320,24 +1320,32 @@ export default function VoiceLab() {
                 ) : (
                   <>
                     <div style={{ background: 'var(--surface-elevated)', borderRadius: '6px', padding: '12px', fontSize: '13px', lineHeight: '1.5', minHeight: '90px', marginBottom: '14px' }}>
-                      "{comparisonResults.vasista?.transcript}"
+                      "{comparisonResults.vasista?.transcript || 'No transcript generated'}"
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Dynamic Accuracy:</span>
-                        <div style={{ fontWeight: '700', color: '#10b981' }}>{comparisonResults.vasista?.accuracyPercent}%</div>
+                        <div style={{ fontWeight: '700', color: '#10b981' }}>
+                          {comparisonResults.vasista?.accuracyPercent != null ? `${comparisonResults.vasista.accuracyPercent}%` : (comparisonResults.vasista?.accuracy_percent != null ? `${comparisonResults.vasista.accuracy_percent}%` : 'N/A')}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Latency:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.vasista?.modelLatencyMs} ms</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.vasista?.modelLatencyMs != null ? `${comparisonResults.vasista.modelLatencyMs} ms` : '—'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>CPU Threads:</span>
-                        <div style={{ fontWeight: '700' }}>4 Threads ({comparisonResults.vasista?.cpuPercent}%)</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.vasista?.cpuPercent != null ? `4 Threads (${comparisonResults.vasista.cpuPercent}%)` : '4 Threads'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.vasista?.memoryMb} MB</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.vasista?.memoryMb != null ? `${comparisonResults.vasista.memoryMb} MB` : '—'}
+                        </div>
                       </div>
                     </div>
                   </>
@@ -1368,31 +1376,39 @@ export default function VoiceLab() {
                 ) : (
                   <>
                     <div style={{ background: 'var(--surface-elevated)', borderRadius: '6px', padding: '12px', fontSize: '13px', lineHeight: '1.5', minHeight: '90px', marginBottom: '14px' }}>
-                      "{comparisonResults.indicwav2vec?.transcript}"
+                      "{comparisonResults.indicwav2vec?.transcript || 'No transcript generated'}"
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Dynamic Accuracy:</span>
-                        <div style={{ fontWeight: '700', color: '#8b5cf6' }}>{comparisonResults.indicwav2vec?.accuracyPercent}%</div>
+                        <div style={{ fontWeight: '700', color: '#8b5cf6' }}>
+                          {comparisonResults.indicwav2vec?.accuracyPercent != null ? `${comparisonResults.indicwav2vec.accuracyPercent}%` : (comparisonResults.indicwav2vec?.accuracy_percent != null ? `${comparisonResults.indicwav2vec.accuracy_percent}%` : 'N/A')}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Latency:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.indicwav2vec?.modelLatencyMs} ms</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.indicwav2vec?.modelLatencyMs != null ? `${comparisonResults.indicwav2vec.modelLatencyMs} ms` : '—'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>CPU Threads:</span>
-                        <div style={{ fontWeight: '700' }}>4 Threads ({comparisonResults.indicwav2vec?.cpuPercent}%)</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.indicwav2vec?.cpuPercent != null ? `4 Threads (${comparisonResults.indicwav2vec.cpuPercent}%)` : '4 Threads'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.indicwav2vec?.memoryMb} MB</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.indicwav2vec?.memoryMb != null ? `${comparisonResults.indicwav2vec.memoryMb} MB` : '—'}
+                        </div>
                       </div>
                     </div>
                   </>
                 )}
               </div>
 
-              {/* Column 2: Whisper Tiny Baseline */}
+              {/* Column 3: Whisper Tiny Baseline */}
               <div style={{
                 background: 'var(--surface)',
                 border: '1px solid var(--border)',
@@ -1416,24 +1432,32 @@ export default function VoiceLab() {
                 ) : (
                   <>
                     <div style={{ background: 'var(--surface-elevated)', borderRadius: '6px', padding: '12px', fontSize: '13px', lineHeight: '1.5', minHeight: '90px', marginBottom: '14px' }}>
-                      "{comparisonResults.tiny?.transcript}"
+                      "{comparisonResults.tiny?.transcript || 'No transcript generated'}"
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Dynamic Accuracy:</span>
-                        <div style={{ fontWeight: '700', color: '#f59e0b' }}>{comparisonResults.tiny?.accuracyPercent}%</div>
+                        <div style={{ fontWeight: '700', color: '#f59e0b' }}>
+                          {comparisonResults.tiny?.accuracyPercent != null ? `${comparisonResults.tiny.accuracyPercent}%` : (comparisonResults.tiny?.accuracy_percent != null ? `${comparisonResults.tiny.accuracy_percent}%` : 'N/A')}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>Latency:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.tiny?.modelLatencyMs} ms</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.tiny?.modelLatencyMs != null ? `${comparisonResults.tiny.modelLatencyMs} ms` : '—'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>CPU Threads:</span>
-                        <div style={{ fontWeight: '700' }}>4 Threads ({comparisonResults.tiny?.cpuPercent}%)</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.tiny?.cpuPercent != null ? `4 Threads (${comparisonResults.tiny.cpuPercent}%)` : '4 Threads'}
+                        </div>
                       </div>
                       <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                         <span style={{ color: 'var(--text-secondary)' }}>RAM Occupied:</span>
-                        <div style={{ fontWeight: '700' }}>{comparisonResults.tiny?.memoryMb} MB</div>
+                        <div style={{ fontWeight: '700' }}>
+                          {comparisonResults.tiny?.memoryMb != null ? `${comparisonResults.tiny.memoryMb} MB` : '—'}
+                        </div>
                       </div>
                     </div>
                   </>
