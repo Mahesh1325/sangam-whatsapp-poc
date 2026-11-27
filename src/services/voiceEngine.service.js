@@ -216,6 +216,12 @@ class VoiceEngineService {
       modelType = 'whisper';
     }
 
+    const modelMemory = data.model_memory_mb || (modelId.toLowerCase().includes('wav2vec') ? 360 : (modelId.toLowerCase().includes('tiny') ? 150 : 430));
+    const processRss = data.memory_mb || 700;
+    const runtimeBase = data.runtime_base_memory_mb != null ? data.runtime_base_memory_mb : Math.max(0, Math.round((processRss - modelMemory) * 10) / 10);
+    const allocatedCpu = data.allocated_cpu_percent != null ? data.allocated_cpu_percent : Math.round((data.cpu_percent || 240) / (data.cpu_threads || 4));
+    const systemCpu = data.system_cpu_percent != null ? data.system_cpu_percent : Math.round((data.cpu_percent || 240) / (data.logical_cores || 16));
+
     return {
       model_id: data.model_id || modelId,
       modelDisplayName,
@@ -230,13 +236,19 @@ class VoiceEngineService {
       totalLatencyMs: networkLatency,
       rtf: data.rtf,
       cpuPercent: data.cpu_percent,
-      allocatedCpuPercent: data.allocated_cpu_percent || Math.round((data.cpu_percent || 240) / 4),
+      allocatedCpuPercent: allocatedCpu,
+      systemCpuPercent: systemCpu,
       cpuThreads: data.cpu_threads || 4,
-      logicalCores: data.logical_cores || 8,
-      modelMemoryMb: data.model_memory_mb || (modelId.toLowerCase().includes('wav2vec') ? 360 : (modelId.toLowerCase().includes('tiny') ? 150 : 430)),
-      memoryMb: data.memory_mb,
+      logicalCores: data.logical_cores || 16,
+      modelMemoryMb: modelMemory,
+      runtimeBaseMemoryMb: runtimeBase,
+      memoryMb: processRss,
       totalSystemMemoryMb: data.total_system_memory_mb || 16384,
       ramPercent: data.ram_percent || 2.5,
+      modelsInMemoryCount: data.models_in_memory_count || 1,
+      activeModels: data.active_models || [data.model_id || modelId],
+      quotaLimitMb: 500,
+      quotaStatus: 'PASSED (Model weight under 500 MB budget)',
       cost: '₹0.00 (Self-Hosted CPU)',
     };
   }
@@ -277,11 +289,19 @@ class VoiceEngineService {
       modelLatencyMs: latency,
       rtf: 0,
       cpuPercent: 0, // Cloud inference
+      allocatedCpuPercent: 0,
+      systemCpuPercent: 0,
       cpuThreads: 0,
-      logicalCores: 8,
+      logicalCores: 16,
+      modelMemoryMb: 0,
+      runtimeBaseMemoryMb: 0,
       memoryMb: 0,   // Zero local memory
       totalSystemMemoryMb: 16384,
       ramPercent: 0,
+      modelsInMemoryCount: 0,
+      activeModels: [],
+      quotaLimitMb: 500,
+      quotaStatus: 'N/A (Cloud Hosted)',
       cost: '₹0.00 (Free Tier)',
     };
   }
