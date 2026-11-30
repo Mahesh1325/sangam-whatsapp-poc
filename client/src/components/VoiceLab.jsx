@@ -2004,16 +2004,12 @@ export default function VoiceLab() {
                     <div style={{ background: 'var(--surface-elevated)', padding: '8px', borderRadius: '6px' }}>
                       <span style={{ color: 'var(--text-secondary)' }}>RAM Occupancy:</span>
                       <div style={{ fontWeight: '700', color: hasResult ? m.color : 'var(--text-secondary)' }}>
-                        {m.isCloud ? '0 MB Local' : m.modelRam}
+                        {m.isCloud ? '0 MB Local' : (hasResult && res.modelMemoryMb ? `~${res.modelMemoryMb} MB` : m.modelRam)}
                       </div>
                       <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
                         {m.isCloud
                           ? 'Zero Host Footprint'
-                          : (hasResult && res.modelMemoryMb
-                              ? (res.modelMemoryMb <= (res.quotaLimitMb || ramQuotaBudget)
-                                  ? `~${res.modelMemoryMb} MB (Fits ${res.quotaLimitMb || ramQuotaBudget}MB Quota ✅)`
-                                  : `~${res.modelMemoryMb} MB (Exceeds ${res.quotaLimitMb || ramQuotaBudget}MB Quota ⚠️)`)
-                              : `${ramQuotaBudget} MB RAM Budget`)}
+                          : (hasResult && res.memoryMb ? `Process Total: ${res.memoryMb} MB RSS` : 'Physical RAM Weight')}
                       </div>
                     </div>
                   </div>
