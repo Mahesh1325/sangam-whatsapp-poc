@@ -200,7 +200,7 @@ class VoiceEngineService {
    * @param {string} filename - filename
    * @param {string} modelId - 'vasista22/whisper-tamil-small' or 'openai/whisper-tiny'
    */
-  async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small') {
+  async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
     // Ensure engine is running
     const status = await this.getStatus();
     if (!status.isRunning) {
@@ -216,6 +216,8 @@ class VoiceEngineService {
       language: 'ta',
       beam_size: '1',
       model_id: modelId,
+      cpu_cores: options.cpuCores || 4,
+      ram_quota_mb: options.ramQuotaMb || 500,
     });
 
     const res = await fetch(`${ENGINE_URL}/transcribe?${query.toString()}`, {
@@ -254,6 +256,10 @@ class VoiceEngineService {
     const allocatedCpu = data.allocated_cpu_percent != null ? data.allocated_cpu_percent : Math.round((data.cpu_percent || 240) / (data.cpu_threads || 4));
     const systemCpu = data.system_cpu_percent != null ? data.system_cpu_percent : Math.round((data.cpu_percent || 240) / (data.logical_cores || 16));
 
+    const quotaLimit = data.quota_limit_mb || options.ramQuotaMb || 500;
+    const isUnder = data.is_under_quota !== undefined ? data.is_under_quota : (modelMemory <= quotaLimit);
+    const quotaStatus = data.quota_status || (isUnder ? `PASSED (${modelMemory} MB fits under ${quotaLimit} MB budget)` : `EXCEEDED (${modelMemory} MB exceeds ${quotaLimit} MB budget)`);
+
     return {
       model_id: data.model_id || modelId,
       modelDisplayName,
@@ -270,7 +276,7 @@ class VoiceEngineService {
       cpuPercent: data.cpu_percent,
       allocatedCpuPercent: allocatedCpu,
       systemCpuPercent: systemCpu,
-      cpuThreads: data.cpu_threads || 4,
+      cpuThreads: data.cpu_threads || options.cpuCores || 4,
       logicalCores: data.logical_cores || 16,
       modelMemoryMb: modelMemory,
       runtimeBaseMemoryMb: runtimeBase,
@@ -279,8 +285,9 @@ class VoiceEngineService {
       ramPercent: data.ram_percent || 2.5,
       modelsInMemoryCount: data.models_in_memory_count || 1,
       activeModels: data.active_models || [data.model_id || modelId],
-      quotaLimitMb: 500,
-      quotaStatus: 'PASSED (Model weight under 500 MB budget)',
+      quotaLimitMb: quotaLimit,
+      quotaStatus: quotaStatus,
+      isUnderQuota: isUnder,
       cost: '₹0.00 (Self-Hosted CPU)',
     };
   }
@@ -341,50 +348,50 @@ class VoiceEngineService {
   /**
    * Transcribe with a specified single model
    */
-  async transcribeSingle(audioBuffer, filename = 'sample.wav', mimeType = 'audio/wav', modelId = 'vasista22/whisper-tamil-small') {
+  async transcribeSingle(audioBuffer, filename = 'sample.wav', mimeType = 'audio/wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
     if (modelId.startsWith('gemini')) {
       return await this.transcribeGemini(audioBuffer, mimeType, modelId);
     }
-    return await this.transcribeWhisper(audioBuffer, filename, modelId);
+    return await this.transcribeWhisper(audioBuffer, filename, modelId, options);
   }
 
   /**
    * Run multi-model benchmark on the same audio
    */
-  async runComparison(audioBuffer, filename = 'sample.wav', mimeType = 'audio/wav') {
+  async runComparison(audioBuffer, filename = 'sample.wav', mimeType = 'audio/wav', options = {}) {
     const results = {};
 
     // 1. Vasista22 Tamil Whisper
     try {
-      results.vasista = await this.transcribeWhisper(audioBuffer, filename, 'vasista22/whisper-tamil-small');
+      results.vasista = await this.transcribeWhisper(audioBuffer, filename, 'vasista22/whisper-tamil-small', options);
     } catch (err) {
       results.vasista = { error: err.message };
     }
 
     // 2. IndicWav2Vec Tamil CTC Pure FP32
     try {
-      results.indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil');
+      results.indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil', options);
     } catch (err) {
       results.indicwav2vec = { error: err.message };
     }
 
     // 2b. IndicWav2Vec Tamil CTC Compressed INT8
     try {
-      results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8');
+      results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8', options);
     } catch (err) {
       results.indicwav2vec_int8 = { error: err.message };
     }
 
     // 2c. DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)
     try {
-      results.dolphin = await this.transcribeWhisper(audioBuffer, filename, 'dataoceanai/dolphin-tamil-int8');
+      results.dolphin = await this.transcribeWhisper(audioBuffer, filename, 'dataoceanai/dolphin-tamil-int8', options);
     } catch (err) {
       results.dolphin = { error: err.message };
     }
 
     // 3. Whisper Tiny Baseline
     try {
-      results.tiny = await this.transcribeWhisper(audioBuffer, filename, 'openai/whisper-tiny');
+      results.tiny = await this.transcribeWhisper(audioBuffer, filename, 'openai/whisper-tiny', options);
     } catch (err) {
       results.tiny = { error: err.message };
     }

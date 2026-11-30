@@ -63,26 +63,28 @@ def unload_inactive_models(keep_model_id: str):
     if keys_to_del:
         gc.collect()
 
-def get_or_load_whisper_model(model_id: str):
+def get_or_load_whisper_model(model_id: str, cpu_threads: int = 4):
     clean_id = model_id.strip()
+    cache_key = f"{clean_id}_{cpu_threads}t"
     # Strictly unload other models to enforce single-model memory budget
     unload_inactive_models(clean_id)
 
-    if clean_id in loaded_models:
-        return loaded_models[clean_id]
+    if cache_key in loaded_models:
+        return loaded_models[cache_key]
 
-    print(f"[Engine] Loading Whisper model '{clean_id}' into memory...")
+    print(f"[Engine] Loading Whisper model '{clean_id}' (threads={cpu_threads}) into memory...")
     t0 = time.time()
 
     if "tiny" in clean_id.lower():
         target_path = TINY_DIR if os.path.exists(TINY_DIR) else "tiny"
-        m = WhisperModel(target_path, device="cpu", compute_type="int8", cpu_threads=4)
+        m = WhisperModel(target_path, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
         clean_id = "openai/whisper-tiny"
     else:
-        m = WhisperModel(VASISTA_DIR, device="cpu", compute_type="int8", cpu_threads=4)
+        m = WhisperModel(VASISTA_DIR, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
         clean_id = "vasista22/whisper-tamil-small"
 
     load_time = time.time() - t0
+    loaded_models[cache_key] = m
     loaded_models[clean_id] = m
     if "tiny" in clean_id:
         loaded_models["tiny"] = m
@@ -133,14 +135,14 @@ def get_or_load_wav2vec_model(is_int8: bool = False):
     print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'})")
     return bundle
 
-def get_or_load_dolphin_model():
-    cache_key = "dataoceanai/dolphin-tamil-int8"
-    unload_inactive_models(cache_key)
+def get_or_load_dolphin_model(num_threads: int = 4):
+    cache_key = f"dataoceanai/dolphin-tamil-int8_{num_threads}t"
+    unload_inactive_models("dataoceanai/dolphin-tamil-int8")
 
     if cache_key in loaded_models:
         return loaded_models[cache_key]
 
-    print("[Engine] Loading Sherpa-ONNX DataoceanAI Dolphin Tamil (INT8) into memory...")
+    print(f"[Engine] Loading Sherpa-ONNX DataoceanAI Dolphin Tamil (INT8) (threads={num_threads}) into memory...")
     t0 = time.time()
     if not os.path.exists(DOLPHIN_MODEL_PATH) or not os.path.exists(DOLPHIN_TOKENS_PATH):
         raise RuntimeError(f"Dolphin model files not found at: {DOLPHIN_DIR}")
@@ -149,7 +151,7 @@ def get_or_load_dolphin_model():
     recognizer = sherpa_onnx.OfflineRecognizer.from_dolphin_ctc(
         model=DOLPHIN_MODEL_PATH,
         tokens=DOLPHIN_TOKENS_PATH,
-        num_threads=4,
+        num_threads=num_threads,
         provider="cpu",
         debug=False,
     )
@@ -158,9 +160,11 @@ def get_or_load_dolphin_model():
         "recognizer": recognizer,
         "type": "sherpa_onnx",
         "precision": "int8",
+        "num_threads": num_threads,
     }
     load_time = time.time() - t0
     loaded_models[cache_key] = bundle
+    loaded_models["dataoceanai/dolphin-tamil-int8"] = bundle
     print(f"[Engine] Successfully loaded Dolphin ONNX in {load_time:.2f}s (~140 MB RAM)")
     return bundle
 
@@ -278,8 +282,25 @@ async def transcribe_audio(
     model_id: str = Query("vasista22/whisper-tamil-small", description="Model ID to use"),
     language: str = Query("ta", description="Language code"),
     beam_size: int = Query(1, description="Beam search width (1 = greedy, fast)"),
+    cpu_cores: int = Query(4, description="Dynamic CPU cores/threads allocated (1-8)"),
+    ram_quota_mb: float = Query(500.0, description="Dynamic RAM quota limit in MB"),
 ):
     proc = psutil.Process(os.getpid())
+    max_sys_cores = psutil.cpu_count(logical=True) or 4
+    allocated_cores = max(1, min(int(cpu_cores), max_sys_cores))
+
+    # Apply strict OS hardware CPU affinity to allocated cores
+    try:
+        proc.cpu_affinity(list(range(allocated_cores)))
+    except Exception as e:
+        print(f"[Engine] CPU affinity setting note: {e}")
+
+    # Dynamically set PyTorch computation threads
+    try:
+        torch.set_num_threads(allocated_cores)
+    except Exception:
+        pass
+
     cpu_start = proc.cpu_times()
 
     suffix = os.path.splitext(file.filename)[1] or ".wav"
@@ -294,7 +315,7 @@ async def transcribe_audio(
         is_int8 = "int8" in model_id.lower() or "quant" in model_id.lower()
 
         if is_dolphin:
-            bundle = get_or_load_dolphin_model()
+            bundle = get_or_load_dolphin_model(num_threads=allocated_cores)
             recognizer = bundle["recognizer"]
 
             t_start = time.time()
@@ -329,7 +350,7 @@ async def transcribe_audio(
             duration = round(len(audio_array) / 16000.0, 2)
 
             input_values = processor(audio_array, sampling_rate=16000, return_tensors="pt").input_values
-            torch.set_num_threads(4)
+            torch.set_num_threads(allocated_cores)
 
             with torch.no_grad():
                 logits = w_model(input_values).logits
@@ -361,7 +382,7 @@ async def transcribe_audio(
             lang_confidence = 98.5
 
         else:
-            model = get_or_load_whisper_model(model_id)
+            model = get_or_load_whisper_model(model_id, cpu_threads=allocated_cores)
             t_start = time.time()
             segments, info = model.transcribe(
                 tmp_path,
@@ -402,12 +423,11 @@ async def transcribe_audio(
             resolved_model_id = "openai/whisper-tiny" if is_tiny else "vasista22/whisper-tamil-small"
             model_memory_mb = 150.0 if is_tiny else 430.0
 
-        # Calculate exact CPU usage across the 4 allocated threads and host system
+        # Calculate exact CPU usage across the allocated threads and host system
         cpu_end = proc.cpu_times()
         cpu_delta = (cpu_end.user - cpu_start.user) + (cpu_end.system - cpu_start.system)
-        proc_cpu_percent = round(min(max((cpu_delta / elapsed) * 100.0, 15.0), 400.0), 1)
+        proc_cpu_percent = round(min(max((cpu_delta / elapsed) * 100.0, 10.0), float(allocated_cores * 100.0)), 1)
 
-        allocated_cores = 4
         logical_cores = psutil.cpu_count(logical=True) or 4
         allocated_cpu_percent = round(min(proc_cpu_percent / allocated_cores, 100.0), 1)
         system_cpu_percent = round(min(proc_cpu_percent / logical_cores, 100.0), 1)
@@ -422,6 +442,15 @@ async def transcribe_audio(
         unique_loaded = sorted(list(set([k for k in loaded_models.keys() if "/" in k])))
         models_in_memory_count = len(unique_loaded)
         runtime_base_mb = round(max(proc_ram_mb - model_memory_mb, 0.0), 1)
+
+        # Dynamic RAM Quota Evaluation
+        quota_limit_mb = float(ram_quota_mb)
+        is_under_quota = model_memory_mb <= quota_limit_mb
+        quota_status = (
+            f"PASSED ({model_memory_mb:.0f} MB fits within {quota_limit_mb:.0f} MB quota)"
+            if is_under_quota
+            else f"EXCEEDED ({model_memory_mb:.0f} MB exceeds {quota_limit_mb:.0f} MB quota)"
+        )
 
         latency_ms = round(elapsed * 1000, 1)
         rtf = round(elapsed / duration, 3) if duration > 0 else 0
@@ -446,8 +475,9 @@ async def transcribe_audio(
             "ram_percent": ram_percent,
             "models_in_memory_count": models_in_memory_count,
             "active_models": unique_loaded,
-            "quota_limit_mb": 500.0,
-            "quota_status": "PASSED (Model weight under 500 MB quota)",
+            "quota_limit_mb": quota_limit_mb,
+            "quota_status": quota_status,
+            "is_under_quota": is_under_quota,
             "model_id": resolved_model_id,
         }
     finally:

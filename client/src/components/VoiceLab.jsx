@@ -27,6 +27,8 @@ export default function VoiceLab() {
 
   // Execution state & live pipeline progress
   const [isRunningTest, setIsRunningTest] = useState(false);
+  const [allocatedCpus, setAllocatedCpus] = useState(4); // 1, 2, or 4 cores
+  const [ramQuotaBudget, setRamQuotaBudget] = useState(500); // 200, 350, 500, or 1000 MB
   const [activePipelineStep, setActivePipelineStep] = useState(0);
   const [singleResult, setSingleResult] = useState(null);
   const [comparisonResults, setComparisonResults] = useState(null);
@@ -224,7 +226,13 @@ export default function VoiceLab() {
         throw new Error('Please select an audio sample or record voice first.');
       }
 
-      const res = await fetch(`/api/benchmark/transcribe?model_id=${encodeURIComponent(selectedModel)}`, {
+      const queryParams = new URLSearchParams({
+        model_id: selectedModel,
+        cpu_cores: allocatedCpus,
+        ram_quota_mb: ramQuotaBudget,
+      });
+
+      const res = await fetch(`/api/benchmark/transcribe?${queryParams.toString()}`, {
         method: 'POST',
         headers: reqHeaders,
         body: reqBody,
@@ -346,7 +354,13 @@ export default function VoiceLab() {
             reqBody = audioBlob;
           }
 
-          const res = await fetch(`/api/benchmark/transcribe?model_id=${encodeURIComponent(m.id)}`, {
+          const queryParams = new URLSearchParams({
+            model_id: m.id,
+            cpu_cores: allocatedCpus,
+            ram_quota_mb: ramQuotaBudget,
+          });
+
+          const res = await fetch(`/api/benchmark/transcribe?${queryParams.toString()}`, {
             method: 'POST',
             headers: reqHeaders,
             body: reqBody,
@@ -758,6 +772,122 @@ export default function VoiceLab() {
             <audio controls src={audioUrl} style={{ height: '36px', flex: 1 }} />
           </div>
         )}
+      </div>
+
+      {/* Dynamic Hardware Sandbox: CPU & RAM Allocation */}
+      <div style={{
+        background: 'var(--surface)',
+        border: '1px solid var(--border)',
+        borderRadius: '12px',
+        padding: '18px 24px',
+        boxShadow: 'var(--card-shadow)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Sliders size={18} color="var(--accent)" />
+            <h3 style={{ fontSize: '15px', fontWeight: '700', color: 'var(--text-primary)', margin: 0 }}>
+              Hardware Sandbox: Dynamic CPU & RAM Allocation
+            </h3>
+          </div>
+          <div style={{
+            fontSize: '11px',
+            fontWeight: '700',
+            background: 'rgba(16, 185, 129, 0.12)',
+            color: '#10b981',
+            padding: '4px 10px',
+            borderRadius: '20px',
+            border: '1px solid rgba(16, 185, 129, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+          }}>
+            <Cpu size={13} />
+            <span>Pinned to {allocatedCpus} Core{allocatedCpus > 1 ? 's' : ''} (OS Affinity) • {ramQuotaBudget} MB RAM Budget</span>
+          </div>
+        </div>
+        <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)' }}>
+          Test how models perform under strict edge or container constraints (e.g., 1 CPU Core on Raspberry Pi or 500 MB RAM container). The engine locks kernel threads via OS affinity and evaluates strict RAM budgets.
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginTop: '4px' }}>
+          {/* CPU Core Selector */}
+          <div style={{ background: 'var(--surface-elevated)', padding: '12px 14px', borderRadius: '8px' }}>
+            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Cpu size={14} color="#3b82f6" />
+              CPU Cores Allocation:
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {[
+                { cores: 1, label: '1 Core', desc: 'Eco / Edge / Pi' },
+                { cores: 2, label: '2 Cores', desc: 'Balanced' },
+                { cores: 4, label: '4 Cores', desc: 'Performance' },
+              ].map((c) => (
+                <button
+                  key={c.cores}
+                  type="button"
+                  onClick={() => setAllocatedCpus(c.cores)}
+                  style={{
+                    flex: 1,
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: allocatedCpus === c.cores ? '2px solid #3b82f6' : '1px solid var(--border)',
+                    background: allocatedCpus === c.cores ? 'rgba(59, 130, 246, 0.15)' : 'var(--surface)',
+                    color: allocatedCpus === c.cores ? '#3b82f6' : 'var(--text-primary)',
+                    cursor: 'pointer',
+                    fontWeight: '700',
+                    fontSize: '12px',
+                    textAlign: 'center',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <div>{c.label}</div>
+                  <div style={{ fontSize: '10px', fontWeight: '500', color: 'var(--text-secondary)', marginTop: '2px' }}>{c.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* RAM Quota Selector */}
+          <div style={{ background: 'var(--surface-elevated)', padding: '12px 14px', borderRadius: '8px' }}>
+            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <HardDrive size={14} color="#10b981" />
+              RAM Budget Quota:
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {[
+                { mb: 200, label: '200 MB', desc: 'Ultra-Tight' },
+                { mb: 350, label: '350 MB', desc: 'Tight Budget' },
+                { mb: 500, label: '500 MB', desc: 'Standard (POC)' },
+                { mb: 1000, label: '1000 MB', desc: 'High Capacity' },
+              ].map((r) => (
+                <button
+                  key={r.mb}
+                  type="button"
+                  onClick={() => setRamQuotaBudget(r.mb)}
+                  style={{
+                    flex: 1,
+                    padding: '8px 6px',
+                    borderRadius: '6px',
+                    border: ramQuotaBudget === r.mb ? '2px solid #10b981' : '1px solid var(--border)',
+                    background: ramQuotaBudget === r.mb ? 'rgba(16, 185, 129, 0.15)' : 'var(--surface)',
+                    color: ramQuotaBudget === r.mb ? '#10b981' : 'var(--text-primary)',
+                    cursor: 'pointer',
+                    fontWeight: '700',
+                    fontSize: '12px',
+                    textAlign: 'center',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <div>{r.label}</div>
+                  <div style={{ fontSize: '9px', fontWeight: '500', color: 'var(--text-secondary)', marginTop: '2px' }}>{r.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* ========================================================================= */}
@@ -1391,7 +1521,7 @@ export default function VoiceLab() {
                         }} />
                       </div>
                       <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                        {singleResult.allocatedCpuPercent || Math.round((singleResult.cpuPercent || 240) / 4)}% on 4 Dedicated Cores • Raw Aggregate: {singleResult.cpuPercent}%
+                        {singleResult.allocatedCpuPercent || Math.round((singleResult.cpuPercent || 240) / (singleResult.cpuThreads || allocatedCpus))}% on {singleResult.cpuThreads || allocatedCpus} Dedicated Core(s) • Raw Aggregate: {singleResult.cpuPercent}%
                       </div>
                     </div>
                   ) : (
@@ -1522,7 +1652,9 @@ export default function VoiceLab() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Model Weights (RAM):</span>
-                          <strong style={{ color: '#3b82f6' }}>~{singleResult.modelMemoryMb} MB (Under 500 MB Budget ✅)</strong>
+                          <strong style={{ color: (singleResult.isUnderQuota || (singleResult.modelMemoryMb <= (singleResult.quotaLimitMb || ramQuotaBudget))) ? '#10b981' : '#ef4444' }}>
+                            ~{singleResult.modelMemoryMb} MB ({(singleResult.isUnderQuota || (singleResult.modelMemoryMb <= (singleResult.quotaLimitMb || ramQuotaBudget))) ? `Under ${singleResult.quotaLimitMb || ramQuotaBudget} MB Budget ✅` : `Exceeds ${singleResult.quotaLimitMb || ramQuotaBudget} MB Budget ⚠️`})
+                          </strong>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Engine Framework Base:</span>
@@ -1859,12 +1991,12 @@ export default function VoiceLab() {
                       <div style={{ fontWeight: '700', color: hasResult ? m.color : 'var(--text-secondary)' }}>
                         {m.isCloud
                           ? (hasResult ? '0.0%' : '—')
-                          : (hasResult ? `${res.allocatedCpuPercent || Math.round((res.cpuPercent || 200) / 4)}%` : '—')}
+                          : (hasResult ? `${res.allocatedCpuPercent || Math.round((res.cpuPercent || 200) / (res.cpuThreads || allocatedCpus))}%` : '—')}
                       </div>
                       <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
                         {m.isCloud
                           ? 'Processed on Google Cloud'
-                          : (hasResult ? 'Model on 4 Cores (Engine Idle: 0%)' : '4 Dedicated Cores')}
+                          : (hasResult ? `Model on ${res.cpuThreads || allocatedCpus} Core(s)` : `${allocatedCpus} Dedicated Cores`)}
                       </div>
                     </div>
 
@@ -1877,7 +2009,11 @@ export default function VoiceLab() {
                       <div style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
                         {m.isCloud
                           ? 'Zero Host Footprint'
-                          : (hasResult && res.memoryMb ? `Model Weight (${res.memoryMb} MB with Engine)` : 'Physical RAM Budget')}
+                          : (hasResult && res.modelMemoryMb
+                              ? (res.modelMemoryMb <= (res.quotaLimitMb || ramQuotaBudget)
+                                  ? `~${res.modelMemoryMb} MB (Fits ${res.quotaLimitMb || ramQuotaBudget}MB Quota ✅)`
+                                  : `~${res.modelMemoryMb} MB (Exceeds ${res.quotaLimitMb || ramQuotaBudget}MB Quota ⚠️)`)
+                              : `${ramQuotaBudget} MB RAM Budget`)}
                       </div>
                     </div>
                   </div>

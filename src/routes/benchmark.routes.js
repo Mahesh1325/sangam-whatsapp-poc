@@ -127,10 +127,12 @@ router.post('/transcribe', rawAudioParser, async (req, res) => {
     }
 
     const modelId = req.query.model_id || req.headers['x-model-id'] || req.body?.modelId || 'vasista22/whisper-tamil-small';
+    const cpuCores = parseInt(req.query.cpu_cores || req.headers['x-cpu-cores'] || req.body?.cpuCores || '4', 10);
+    const ramQuotaMb = parseFloat(req.query.ram_quota_mb || req.headers['x-ram-quota'] || req.body?.ramQuotaMb || '500');
 
-    console.log(`🎙️ [Benchmark API] Single Model Test: ${modelId} | File: ${filename} | Size: ${audioBuffer.length} bytes`);
+    console.log(`🎙️ [Benchmark API] Single Model Test: ${modelId} | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | File: ${filename}`);
 
-    const result = await voiceEngine.transcribeSingle(audioBuffer, filename, mimeType, modelId);
+    const result = await voiceEngine.transcribeSingle(audioBuffer, filename, mimeType, modelId, { cpuCores, ramQuotaMb });
     res.json(result);
   } catch (err) {
     console.error('❌ [Benchmark API] Transcribe error:', err.message);
@@ -151,9 +153,12 @@ router.post('/compare', rawAudioParser, async (req, res) => {
       return res.status(400).json({ error: 'No audio provided. Upload an audio file, record mic, or choose a sample.' });
     }
 
-    console.log(`🎙️ [Benchmark API] Running Multi-Model Comparison | File: ${filename} | Size: ${audioBuffer.length} bytes`);
+    const cpuCores = parseInt(req.query.cpu_cores || req.headers['x-cpu-cores'] || req.body?.cpuCores || '4', 10);
+    const ramQuotaMb = parseFloat(req.query.ram_quota_mb || req.headers['x-ram-quota'] || req.body?.ramQuotaMb || '500');
 
-    const comparison = await voiceEngine.runComparison(audioBuffer, filename, mimeType);
+    console.log(`🎙️ [Benchmark API] Running Multi-Model Comparison | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | File: ${filename}`);
+
+    const comparison = await voiceEngine.runComparison(audioBuffer, filename, mimeType, { cpuCores, ramQuotaMb });
     res.json(comparison);
   } catch (err) {
     console.error('❌ [Benchmark API] Compare error:', err.message);
