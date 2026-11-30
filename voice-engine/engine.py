@@ -30,79 +30,53 @@ DOLPHIN_DIR = os.path.join(MODELS_DIR, "dolphin-tamil-int8")
 DOLPHIN_MODEL_PATH = os.path.join(DOLPHIN_DIR, "model.int8.onnx")
 DOLPHIN_TOKENS_PATH = os.path.join(DOLPHIN_DIR, "tokens.txt")
 
-# Model cache
+# Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
+active_cache_key = None
 
-def unload_inactive_models(keep_model_id: str):
+def unload_inactive_models(keep_cache_key: str):
     """Enforce strict memory quota: exactly 1 active model in memory at any time"""
+    global loaded_models, active_cache_key
     import gc
-    keys_to_del = []
-    target_clean = keep_model_id.lower().strip()
-
-    def is_same_family(k, target):
-        k = k.lower()
-        if "dolphin" in target or "sherpa" in target:
-            return "dolphin" in k or "sherpa" in k
-        if "int8" in target and ("wav2vec" in target or "indic" in target):
-            return "int8" in k and ("wav2vec" in k or "indic" in k)
-        if ("wav2vec" in target or "indic" in target) and "int8" not in target:
-            return ("wav2vec" in k or "indic" in k) and "int8" not in k
-        if "tiny" in target:
-            return "tiny" in k
-        if "vasista" in target or "small" in target:
-            return "vasista" in k or "whisper-ta-small" in k
-        return False
-
-    for k in list(loaded_models.keys()):
-        if not is_same_family(k, target_clean):
-            keys_to_del.append(k)
-
-    for k in set(keys_to_del):
-        loaded_models.pop(k, None)
-
-    if keys_to_del:
+    if active_cache_key != keep_cache_key:
+        loaded_models.clear()
+        active_cache_key = None
         gc.collect()
 
 def get_or_load_whisper_model(model_id: str, cpu_threads: int = 4):
-    clean_id = model_id.strip()
+    global active_cache_key
+    clean_id = "openai/whisper-tiny" if "tiny" in model_id.lower() else "vasista22/whisper-tamil-small"
     cache_key = f"{clean_id}_{cpu_threads}t"
-    # Strictly unload other models to enforce single-model memory budget
-    unload_inactive_models(clean_id)
 
-    if cache_key in loaded_models:
-        return loaded_models[cache_key]
+    unload_inactive_models(cache_key)
+
+    if clean_id in loaded_models and active_cache_key == cache_key:
+        return loaded_models[clean_id]
 
     print(f"[Engine] Loading Whisper model '{clean_id}' (threads={cpu_threads}) into memory...")
     t0 = time.time()
 
-    if "tiny" in clean_id.lower():
+    if "tiny" in clean_id:
         target_path = TINY_DIR if os.path.exists(TINY_DIR) else "tiny"
         m = WhisperModel(target_path, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
-        clean_id = "openai/whisper-tiny"
     else:
         m = WhisperModel(VASISTA_DIR, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
-        clean_id = "vasista22/whisper-tamil-small"
 
     load_time = time.time() - t0
-    loaded_models[cache_key] = m
     loaded_models[clean_id] = m
-    if "tiny" in clean_id:
-        loaded_models["tiny"] = m
-        loaded_models["whisper-tiny"] = m
-    else:
-        loaded_models["vasista"] = m
-        loaded_models["whisper-ta-small"] = m
-
-    print(f"[Engine] Successfully loaded '{clean_id}' in {load_time:.2f}s")
+    active_cache_key = cache_key
+    print(f"[Engine] Successfully loaded '{clean_id}' in {load_time:.2f}s (Active: 1 model)")
     return m
 
-def get_or_load_wav2vec_model(is_int8: bool = False):
-    cache_key = "ai4bharat/indicwav2vec-tamil-int8" if is_int8 else "ai4bharat/indicwav2vec-tamil"
-    # Strictly unload other models to keep total process under budget
+def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
+    global active_cache_key
+    clean_id = "ai4bharat/indicwav2vec-tamil-int8" if is_int8 else "ai4bharat/indicwav2vec-tamil"
+    cache_key = f"{clean_id}_{cpu_threads}t"
+
     unload_inactive_models(cache_key)
 
-    if cache_key in loaded_models:
-        return loaded_models[cache_key]
+    if clean_id in loaded_models and active_cache_key == cache_key:
+        return loaded_models[clean_id]
 
     print(f"[Engine] Loading Wav2Vec2 CTC Tamil ({'INT8 Quantized' if is_int8 else 'Pure FP32'}) into memory...")
     t0 = time.time()
@@ -131,16 +105,20 @@ def get_or_load_wav2vec_model(is_int8: bool = False):
     }
 
     load_time = time.time() - t0
-    loaded_models[cache_key] = bundle
-    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'})")
+    loaded_models[clean_id] = bundle
+    active_cache_key = cache_key
+    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'}, Active: 1 model)")
     return bundle
 
 def get_or_load_dolphin_model(num_threads: int = 4):
-    cache_key = f"dataoceanai/dolphin-tamil-int8_{num_threads}t"
-    unload_inactive_models("dataoceanai/dolphin-tamil-int8")
+    global active_cache_key
+    clean_id = "dataoceanai/dolphin-tamil-int8"
+    cache_key = f"{clean_id}_{num_threads}t"
 
-    if cache_key in loaded_models:
-        return loaded_models[cache_key]
+    unload_inactive_models(cache_key)
+
+    if clean_id in loaded_models and active_cache_key == cache_key:
+        return loaded_models[clean_id]
 
     print(f"[Engine] Loading Sherpa-ONNX DataoceanAI Dolphin Tamil (INT8) (threads={num_threads}) into memory...")
     t0 = time.time()
@@ -163,9 +141,9 @@ def get_or_load_dolphin_model(num_threads: int = 4):
         "num_threads": num_threads,
     }
     load_time = time.time() - t0
-    loaded_models[cache_key] = bundle
-    loaded_models["dataoceanai/dolphin-tamil-int8"] = bundle
-    print(f"[Engine] Successfully loaded Dolphin ONNX in {load_time:.2f}s (~140 MB RAM)")
+    loaded_models[clean_id] = bundle
+    active_cache_key = cache_key
+    print(f"[Engine] Successfully loaded Dolphin ONNX in {load_time:.2f}s (~140 MB RAM, Active: 1 model)")
     return bundle
 
 @asynccontextmanager
@@ -438,9 +416,9 @@ async def transcribe_audio(
         total_sys_ram_mb = round(sys_mem.total / (1024 * 1024), 0)
         ram_percent = round((proc_ram_mb / total_sys_ram_mb) * 100.0, 1)
 
-        # Distinct models currently occupying memory
-        unique_loaded = sorted(list(set([k for k in loaded_models.keys() if "/" in k])))
-        models_in_memory_count = len(unique_loaded)
+        # Distinct models currently occupying memory - strictly 1 in single-model dynamic isolation
+        models_in_memory_count = 1 if len(loaded_models) > 0 else 0
+        active_models_list = [resolved_model_id]
         runtime_base_mb = round(max(proc_ram_mb - model_memory_mb, 0.0), 1)
 
         # Dynamic RAM Quota Evaluation
@@ -474,7 +452,7 @@ async def transcribe_audio(
             "total_system_memory_mb": total_sys_ram_mb,
             "ram_percent": ram_percent,
             "models_in_memory_count": models_in_memory_count,
-            "active_models": unique_loaded,
+            "active_models": active_models_list,
             "quota_limit_mb": quota_limit_mb,
             "quota_status": quota_status,
             "is_under_quota": is_under_quota,

@@ -1599,7 +1599,7 @@ export default function VoiceLab() {
                         padding: '3px 8px',
                         borderRadius: '4px',
                       }}>
-                        Active Models in RAM: {singleResult.modelsInMemoryCount || 1}
+                        1 Active Model in RAM
                       </span>
                       <span style={{
                         fontSize: '11px',
@@ -1609,7 +1609,7 @@ export default function VoiceLab() {
                         padding: '3px 8px',
                         borderRadius: '4px',
                       }}>
-                        4 Dedicated Cores
+                        {singleResult.cpuThreads || allocatedCpus} Dedicated Core{ (singleResult.cpuThreads || allocatedCpus) > 1 ? 's' : '' }
                       </span>
                     </div>
                   </div>
@@ -1623,7 +1623,7 @@ export default function VoiceLab() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Allocated Core Load:</span>
-                          <strong style={{ color: '#10b981' }}>{singleResult.allocatedCpuPercent || Math.round((singleResult.cpuPercent || 240) / 4)}% (across 4 cores)</strong>
+                          <strong style={{ color: '#10b981' }}>{singleResult.allocatedCpuPercent || Math.round((singleResult.cpuPercent || 240) / (singleResult.cpuThreads || allocatedCpus))}% (across {singleResult.cpuThreads || allocatedCpus} core{ (singleResult.cpuThreads || allocatedCpus) > 1 ? 's' : '' })</strong>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Aggregate Process CPU:</span>
@@ -1635,7 +1635,7 @@ export default function VoiceLab() {
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Core Allocation:</span>
-                          <span style={{ color: 'var(--text-primary)' }}>4 dedicated worker threads</span>
+                          <span style={{ color: 'var(--text-primary)' }}>{singleResult.cpuThreads || allocatedCpus} dedicated worker thread{ (singleResult.cpuThreads || allocatedCpus) > 1 ? 's' : '' }</span>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Vector Engine:</span>
@@ -1652,8 +1652,8 @@ export default function VoiceLab() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Model Weights (RAM):</span>
-                          <strong style={{ color: (singleResult.isUnderQuota || (singleResult.modelMemoryMb <= (singleResult.quotaLimitMb || ramQuotaBudget))) ? '#10b981' : '#ef4444' }}>
-                            ~{singleResult.modelMemoryMb} MB ({(singleResult.isUnderQuota || (singleResult.modelMemoryMb <= (singleResult.quotaLimitMb || ramQuotaBudget))) ? `Under ${singleResult.quotaLimitMb || ramQuotaBudget} MB Budget ✅` : `Exceeds ${singleResult.quotaLimitMb || ramQuotaBudget} MB Budget ⚠️`})
+                          <strong style={{ color: 'var(--text-primary)' }}>
+                            ~{singleResult.modelMemoryMb} MB
                           </strong>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1666,7 +1666,7 @@ export default function VoiceLab() {
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Active Models in RAM:</span>
-                          <strong style={{ color: '#10b981' }}>{singleResult.modelsInMemoryCount || 1} Active (Single-Model Dynamic Isolation)</strong>
+                          <strong style={{ color: '#10b981' }}>1 Active Model (Isolated in RAM)</strong>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Host RAM Footprint:</span>
