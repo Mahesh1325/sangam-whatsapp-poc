@@ -12,7 +12,10 @@ if (process.env.NO_PROXY) {
   process.env.NO_PROXY = '127.0.0.1,localhost';
 }
 
-const PYTHON_EXE = path.resolve(__dirname, '../../voice-engine/.venv/Scripts/python.exe');
+const WIN_PYTHONW = path.resolve(__dirname, '../../voice-engine/.venv/Scripts/pythonw.exe');
+const WIN_PYTHON = path.resolve(__dirname, '../../voice-engine/.venv/Scripts/python.exe');
+// Prefer pythonw.exe on Windows to prevent an empty cmd/terminal window popup during tests
+const PYTHON_EXE = fs.existsSync(WIN_PYTHONW) ? WIN_PYTHONW : (fs.existsSync(WIN_PYTHON) ? WIN_PYTHON : 'python');
 const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
