@@ -60,6 +60,24 @@ class VoiceEngineService {
       throw new Error(`Python virtual environment not found at: ${PYTHON_EXE}`);
     }
 
+    // Ensure port 5005 is not locked by a stale or zombie process
+    try {
+      const { execSync } = require('child_process');
+      const netstat = execSync('netstat -ano', { encoding: 'utf8' });
+      for (const line of netstat.split('\n')) {
+        if (line.includes(':5005') && line.includes('LISTENING')) {
+          const parts = line.trim().split(/\s+/);
+          const pid = parts[parts.length - 1];
+          if (pid && pid !== '0' && pid !== `${process.pid}`) {
+            try {
+              execSync(`taskkill /F /PID ${pid}`);
+              console.log(`🧹 [VoiceEngine] Cleared stale process on port 5005 (PID ${pid})`);
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+
     console.log('🚀 [VoiceEngine] Spawning Python faster-whisper service on port 5005...');
 
     // Open log file for stdout and stderr
@@ -75,6 +93,10 @@ class VoiceEngineService {
         ...process.env,
         PYTHONIOENCODING: 'utf-8',
         PYTHONUTF8: '1',
+        PYTHONUNBUFFERED: '1',
+        // Disables Intel Fortran/MKL console handler to prevent window-CLOSE abort
+        FOR_DISABLE_CONSOLE_CTRL_HANDLER: '1',
+        KMP_DUPLICATE_LIB_OK: 'TRUE',
         HF_HOME: 'D:\\hf-cache',
         NO_PROXY: '127.0.0.1,localhost',
       },
@@ -89,6 +111,9 @@ class VoiceEngineService {
       if (curStatus.isRunning) {
         console.log('✅ [VoiceEngine] Engine started and ready!');
         return { success: true, message: 'Voice engine started successfully on port 5005', status: curStatus };
+      }
+      if (engineProcess.exitCode !== null) {
+        break;
       }
     }
 
