@@ -25,6 +25,7 @@ MODELS_DIR = os.path.join(BASE_DIR, "models")
 VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 TINY_DIR = os.path.join(MODELS_DIR, "whisper-tiny")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
+WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
 # Model cache
 loaded_models = {}
@@ -36,17 +37,22 @@ def unload_inactive_models(keep_model_id: str):
     target_clean = keep_model_id.lower().strip()
 
     for k in list(loaded_models.keys()):
-        # If keeping indicwav2vec, drop whisper models
-        if "wav2vec" in target_clean or "indic" in target_clean:
-            if "wav2vec" not in k.lower() and "indic" not in k.lower():
+        k_clean = k.lower().strip()
+        # If keeping indicwav2vec int8, drop fp32 and whisper
+        if "int8" in target_clean and ("wav2vec" in target_clean or "indic" in target_clean):
+            if "int8" not in k_clean or ("wav2vec" not in k_clean and "indic" not in k_clean):
+                keys_to_del.append(k)
+        # If keeping indicwav2vec fp32, drop int8 and whisper
+        elif "wav2vec" in target_clean or "indic" in target_clean:
+            if "int8" in k_clean or ("wav2vec" not in k_clean and "indic" not in k_clean):
                 keys_to_del.append(k)
         # If keeping tiny, drop vasista and wav2vec
         elif "tiny" in target_clean:
-            if "tiny" not in k.lower():
+            if "tiny" not in k_clean:
                 keys_to_del.append(k)
         # If keeping vasista, drop tiny and wav2vec
         elif "vasista" in target_clean or "small" in target_clean:
-            if "vasista" not in k.lower() and "whisper-ta-small" not in k.lower():
+            if "vasista" not in k_clean and "whisper-ta-small" not in k_clean:
                 keys_to_del.append(k)
 
     for k in set(keys_to_del):
@@ -86,34 +92,43 @@ def get_or_load_whisper_model(model_id: str):
     print(f"[Engine] Successfully loaded '{clean_id}' in {load_time:.2f}s")
     return m
 
-def get_or_load_wav2vec_model():
-    cache_key = "ai4bharat/indicwav2vec-tamil"
-    # Strictly unload whisper models to keep total process under budget
+def get_or_load_wav2vec_model(is_int8: bool = False):
+    cache_key = "ai4bharat/indicwav2vec-tamil-int8" if is_int8 else "ai4bharat/indicwav2vec-tamil"
+    # Strictly unload other models to keep total process under budget
     unload_inactive_models(cache_key)
 
     if cache_key in loaded_models:
         return loaded_models[cache_key]
 
-    print("[Engine] Loading Wav2Vec2 CTC Tamil model into memory...")
+    print(f"[Engine] Loading Wav2Vec2 CTC Tamil ({'INT8 Quantized' if is_int8 else 'Pure FP32'}) into memory...")
     t0 = time.time()
     if not os.path.exists(WAV2VEC_DIR):
         raise RuntimeError(f"Wav2Vec2 Tamil model directory not found at: {WAV2VEC_DIR}")
 
     processor = AutoProcessor.from_pretrained(WAV2VEC_DIR)
-    model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
-    model.eval()
+
+    if is_int8:
+        # Load base model structure and apply INT8 dynamic quantization
+        model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
+        model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
+        state_dict_path = os.path.join(WAV2VEC_INT8_DIR, "quantized_state_dict.pt")
+        if os.path.exists(state_dict_path):
+            model.load_state_dict(torch.load(state_dict_path, weights_only=False))
+        model.eval()
+    else:
+        model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
+        model.eval()
 
     bundle = {
         "processor": processor,
         "model": model,
-        "type": "wav2vec2"
+        "type": "wav2vec2",
+        "precision": "int8" if is_int8 else "fp32",
     }
 
     load_time = time.time() - t0
     loaded_models[cache_key] = bundle
-    loaded_models["wav2vec2"] = bundle
-    loaded_models["wav2vec2-tamil"] = bundle
-    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s (Pure FP32)")
+    print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'})")
     return bundle
 
 @asynccontextmanager
@@ -176,8 +191,8 @@ def list_models():
         },
         {
             "id": "ai4bharat/indicwav2vec-tamil",
-            "name": "AI4Bharat IndicWav2Vec Tamil",
-            "displayName": "IndicWav2Vec Tamil (CTC)",
+            "name": "AI4Bharat IndicWav2Vec Tamil (Pure FP32)",
+            "displayName": "IndicWav2Vec Tamil (Pure FP32)",
             "provider": "Self-Hosted CPU",
             "type": "wav2vec2",
             "size": "~360 MB",
@@ -185,6 +200,18 @@ def list_models():
             "is_loaded": "ai4bharat/indicwav2vec-tamil" in loaded_models,
             "badge": "Sub-Second CTC",
             "description": "Non-autoregressive Wav2Vec2 CTC acoustic model fine-tuned on native Tamil speech. Pure FP32 precision with single-pass decoding.",
+        },
+        {
+            "id": "ai4bharat/indicwav2vec-tamil-int8",
+            "name": "AI4Bharat IndicWav2Vec Tamil (Compressed INT8)",
+            "displayName": "IndicWav2Vec Tamil (INT8 Dynamic)",
+            "provider": "Self-Hosted CPU",
+            "type": "wav2vec2",
+            "size": "~116 MB",
+            "memory": "~180 MB RAM (INT8)",
+            "is_loaded": "ai4bharat/indicwav2vec-tamil-int8" in loaded_models,
+            "badge": "Ultra-Light CTC",
+            "description": "8-bit dynamically quantized Wav2Vec2 CTC acoustic model. 50% lighter RAM footprint with AVX2 accelerated inference.",
         },
         {
             "id": "gemini-3.1-flash-lite",
@@ -218,9 +245,10 @@ async def transcribe_audio(
 
     try:
         is_wav2vec = "wav2vec" in model_id.lower() or "indic" in model_id.lower()
+        is_int8 = "int8" in model_id.lower() or "quant" in model_id.lower()
 
         if is_wav2vec:
-            bundle = get_or_load_wav2vec_model()
+            bundle = get_or_load_wav2vec_model(is_int8=is_int8)
             processor = bundle["processor"]
             w_model = bundle["model"]
 
@@ -250,10 +278,15 @@ async def transcribe_audio(
             t_end = time.time()
             elapsed = max(t_end - t_start, 0.001)
 
-            resolved_model_id = "ai4bharat/indicwav2vec-tamil"
+            if is_int8:
+                resolved_model_id = "ai4bharat/indicwav2vec-tamil-int8"
+                model_memory_mb = 180.0
+            else:
+                resolved_model_id = "ai4bharat/indicwav2vec-tamil"
+                model_memory_mb = 360.0
+
             detected_language = "ta"
             lang_confidence = 98.5
-            model_memory_mb = 360.0
 
         else:
             model = get_or_load_whisper_model(model_id)

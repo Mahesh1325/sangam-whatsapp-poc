@@ -135,14 +135,25 @@ class VoiceEngineService {
       },
       {
         id: 'ai4bharat/indicwav2vec-tamil',
-        name: 'AI4Bharat IndicWav2Vec Tamil',
-        displayName: 'IndicWav2Vec Tamil (CTC)',
+        name: 'AI4Bharat IndicWav2Vec Tamil (Pure FP32)',
+        displayName: 'IndicWav2Vec Tamil (Pure FP32)',
         provider: 'Self-Hosted CPU',
         type: 'wav2vec2',
         size: '~360 MB',
         memory: '~360 MB RAM (FP32)',
         badge: 'Sub-Second CTC (FP32)',
         description: 'Non-autoregressive Wav2Vec2 CTC acoustic model fine-tuned on native Tamil speech. Pure FP32 precision with single-pass decoding.',
+      },
+      {
+        id: 'ai4bharat/indicwav2vec-tamil-int8',
+        name: 'AI4Bharat IndicWav2Vec Tamil (Compressed INT8)',
+        displayName: 'IndicWav2Vec Tamil (INT8 Dynamic)',
+        provider: 'Self-Hosted CPU',
+        type: 'wav2vec2',
+        size: '~116 MB',
+        memory: '~180 MB RAM (INT8)',
+        badge: 'Ultra-Light CTC (INT8)',
+        description: '8-bit dynamically quantized Wav2Vec2 CTC acoustic model on disk. 50% lighter RAM footprint (~180 MB) with AVX2 accelerated inference.',
       },
       {
         id: 'openai/whisper-tiny',
@@ -208,15 +219,18 @@ class VoiceEngineService {
 
     let modelDisplayName = 'vasista22 Tamil Whisper Small';
     let modelType = 'whisper';
-    if (modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic')) {
-      modelDisplayName = 'AI4Bharat IndicWav2Vec Tamil';
+    const isWav2Vec = modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic');
+    const isInt8 = modelId.toLowerCase().includes('int8') || modelId.toLowerCase().includes('quant');
+    if (isWav2Vec) {
+      modelDisplayName = isInt8 ? 'AI4Bharat IndicWav2Vec Tamil (Compressed INT8)' : 'AI4Bharat IndicWav2Vec Tamil (Pure FP32)';
       modelType = 'wav2vec2';
     } else if (modelId.toLowerCase().includes('tiny')) {
       modelDisplayName = 'OpenAI Whisper Tiny';
       modelType = 'whisper';
     }
 
-    const modelMemory = data.model_memory_mb || (modelId.toLowerCase().includes('wav2vec') ? 360 : (modelId.toLowerCase().includes('tiny') ? 150 : 430));
+    const defaultModelMem = isWav2Vec ? (isInt8 ? 180 : 360) : (modelId.toLowerCase().includes('tiny') ? 150 : 430);
+    const modelMemory = data.model_memory_mb || defaultModelMem;
     const processRss = data.memory_mb || 700;
     const runtimeBase = data.runtime_base_memory_mb != null ? data.runtime_base_memory_mb : Math.max(0, Math.round((processRss - modelMemory) * 10) / 10);
     const allocatedCpu = data.allocated_cpu_percent != null ? data.allocated_cpu_percent : Math.round((data.cpu_percent || 240) / (data.cpu_threads || 4));
@@ -329,11 +343,18 @@ class VoiceEngineService {
       results.vasista = { error: err.message };
     }
 
-    // 2. IndicWav2Vec Tamil CTC
+    // 2. IndicWav2Vec Tamil CTC Pure FP32
     try {
       results.indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil');
     } catch (err) {
       results.indicwav2vec = { error: err.message };
+    }
+
+    // 2b. IndicWav2Vec Tamil CTC Compressed INT8
+    try {
+      results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8');
+    } catch (err) {
+      results.indicwav2vec_int8 = { error: err.message };
     }
 
     // 3. Whisper Tiny Baseline

@@ -50,7 +50,7 @@ async function runE2ETests() {
     transcript: resVasista.transcript,
   });
 
-  // 4. Test ai4bharat/indicwav2vec-tamil
+  // 4. Test ai4bharat/indicwav2vec-tamil (Pure FP32)
   console.log('\n3. Testing ai4bharat/indicwav2vec-tamil (Self-Hosted CPU Pure FP32 CTC)...');
   const tWav = Date.now();
   const resWav = await voiceEngine.transcribeSingle(
@@ -59,7 +59,7 @@ async function runE2ETests() {
     'audio/wav',
     'ai4bharat/indicwav2vec-tamil'
   );
-  console.log('✅ indicwav2vec Result in', Date.now() - tWav, 'ms:', {
+  console.log('✅ indicwav2vec (FP32) Result in', Date.now() - tWav, 'ms:', {
     model: resWav.modelDisplayName,
     latency: resWav.modelLatencyMs,
     accuracy: resWav.accuracyPercent,
@@ -67,6 +67,25 @@ async function runE2ETests() {
     cpu: resWav.cpuPercent,
     ram: resWav.memoryMb,
     transcript: resWav.transcript,
+  });
+
+  // 4b. Test ai4bharat/indicwav2vec-tamil-int8 (Compressed INT8)
+  console.log('\n3b. Testing ai4bharat/indicwav2vec-tamil-int8 (Self-Hosted CPU Compressed INT8 CTC)...');
+  const tWavInt8 = Date.now();
+  const resWavInt8 = await voiceEngine.transcribeSingle(
+    audioBuffer,
+    'sarvam_sample_vijay.wav',
+    'audio/wav',
+    'ai4bharat/indicwav2vec-tamil-int8'
+  );
+  console.log('✅ indicwav2vec (INT8) Result in', Date.now() - tWavInt8, 'ms:', {
+    model: resWavInt8.modelDisplayName,
+    latency: resWavInt8.modelLatencyMs,
+    accuracy: resWavInt8.accuracyPercent,
+    rtf: resWavInt8.rtf,
+    cpu: resWavInt8.cpuPercent,
+    ram: resWavInt8.memoryMb,
+    transcript: resWavInt8.transcript,
   });
 
   // 5. Test openai/whisper-tiny
@@ -115,7 +134,8 @@ async function runE2ETests() {
   const compRes = await voiceEngine.runComparison(audioBuffer, 'sarvam_sample_vijay.wav', 'audio/wav');
   console.log('✅ Comparison Complete in', Date.now() - t3, 'ms:');
   console.log('- Vasista Transcript:', compRes.vasista?.transcript, `(RAM: ${compRes.vasista?.memoryMb} MB)`);
-  console.log('- IndicWav2Vec Transcript:', compRes.indicwav2vec?.transcript, `(RAM: ${compRes.indicwav2vec?.memoryMb} MB)`);
+  console.log('- IndicWav2Vec (FP32) Transcript:', compRes.indicwav2vec?.transcript, `(RAM: ${compRes.indicwav2vec?.memoryMb} MB)`);
+  console.log('- IndicWav2Vec (INT8) Transcript:', compRes.indicwav2vec_int8?.transcript, `(RAM: ${compRes.indicwav2vec_int8?.memoryMb} MB)`);
   console.log('- Tiny Transcript:', compRes.tiny?.transcript, `(RAM: ${compRes.tiny?.memoryMb} MB)`);
   console.log('- Gemini Transcript:', compRes.gemini?.transcript || compRes.gemini?.error);
 
