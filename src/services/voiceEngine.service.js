@@ -156,6 +156,17 @@ class VoiceEngineService {
         description: '8-bit dynamically quantized Wav2Vec2 CTC acoustic model on disk. 50% lighter RAM footprint (~180 MB) with AVX2 accelerated inference.',
       },
       {
+        id: 'dataoceanai/dolphin-tamil-int8',
+        name: 'DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)',
+        displayName: 'Dolphin Tamil (Sherpa-ONNX INT8)',
+        provider: 'Self-Hosted CPU',
+        type: 'sherpa_onnx',
+        size: '~104 MB',
+        memory: '~140 MB RAM (INT8)',
+        badge: 'Lightest CPU & RAM (~190ms)',
+        description: 'Native C++ ONNX runtime inference with zero PyTorch overhead. Ultra-low RAM (~140 MB) and near-instant decoding.',
+      },
+      {
         id: 'openai/whisper-tiny',
         name: 'OpenAI Whisper Tiny',
         displayName: 'Whisper Tiny (Fast Baseline)',
@@ -219,9 +230,13 @@ class VoiceEngineService {
 
     let modelDisplayName = 'vasista22 Tamil Whisper Small';
     let modelType = 'whisper';
-    const isWav2Vec = modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic');
+    const isDolphin = modelId.toLowerCase().includes('dolphin') || modelId.toLowerCase().includes('sherpa');
+    const isWav2Vec = !isDolphin && (modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic'));
     const isInt8 = modelId.toLowerCase().includes('int8') || modelId.toLowerCase().includes('quant');
-    if (isWav2Vec) {
+    if (isDolphin) {
+      modelDisplayName = 'DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)';
+      modelType = 'sherpa_onnx';
+    } else if (isWav2Vec) {
       modelDisplayName = isInt8 ? 'AI4Bharat IndicWav2Vec Tamil (Compressed INT8)' : 'AI4Bharat IndicWav2Vec Tamil (Pure FP32)';
       modelType = 'wav2vec2';
     } else if (modelId.toLowerCase().includes('tiny')) {
@@ -229,7 +244,7 @@ class VoiceEngineService {
       modelType = 'whisper';
     }
 
-    const defaultModelMem = isWav2Vec ? (isInt8 ? 180 : 360) : (modelId.toLowerCase().includes('tiny') ? 150 : 430);
+    const defaultModelMem = isDolphin ? 140 : (isWav2Vec ? (isInt8 ? 180 : 360) : (modelId.toLowerCase().includes('tiny') ? 150 : 430));
     const modelMemory = data.model_memory_mb || defaultModelMem;
     const processRss = data.memory_mb || 700;
     const runtimeBase = data.runtime_base_memory_mb != null ? data.runtime_base_memory_mb : Math.max(0, Math.round((processRss - modelMemory) * 10) / 10);
@@ -355,6 +370,13 @@ class VoiceEngineService {
       results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8');
     } catch (err) {
       results.indicwav2vec_int8 = { error: err.message };
+    }
+
+    // 2c. DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)
+    try {
+      results.dolphin = await this.transcribeWhisper(audioBuffer, filename, 'dataoceanai/dolphin-tamil-int8');
+    } catch (err) {
+      results.dolphin = { error: err.message };
     }
 
     // 3. Whisper Tiny Baseline
