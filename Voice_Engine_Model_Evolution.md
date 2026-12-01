@@ -1,123 +1,137 @@
-# Sangam Voice Engine: Model Selection, Benchmarking & Optimization Journey
+# Sangam Voice Engine: Detailed 7-Step Model Evolution & Optimization Log
 
-This document records the complete chronological engineering journey for Sangam's Tamil Voice-to-Ticket & Operations Console ASR pipeline — from initial model selection through competitive benchmarking, INT8 quantization, ultra-light ONNX evaluation, dynamic resource isolation, and final production model selection.
-
----
-
-## Timeline Overview
-
-```text
-Stage 1: Cloud Baseline (Gemini Flash / Sarvam cost study)
-   │
-   ▼
-Stage 2: Self-Hosted Pivot — vasista22 Tamil Whisper Small (+ Whisper Tiny baseline)
-   │
-   ▼
-Stage 3: Competitive Non-Autoregressive Model — AI4Bharat IndicWav2Vec (Pure FP32)
-   │
-   ▼
-Stage 4: Model Compression for Efficiency — AI4Bharat IndicWav2Vec (INT8 Dynamic)
-   │
-   ▼
-Stage 5: Ultra-Light C++ Runtime Trial — DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)
-   │
-   ▼
-Stage 6: Dynamic Hardware Sandbox (1–4 CPU Cores OS Affinity & RAM Budget Isolation)
-   │
-   ▼
-Stage 7: Final Verdict & Cleanup — Retained vasista22 + IndicWav2Vec (FP32/INT8) + Gemini;
-                                    Retired OpenAI Whisper Tiny & DataoceanAI Dolphin
-```
+This document provides a complete, step-by-step engineering record of how the Sangam Tamil Voice-to-Ticket ASR pipeline was designed, benchmarked, compressed, resource-constrained, and finalized — covering every stage from initial cloud prototyping to the current 4-model production & diagnostics suite.
 
 ---
 
-## Controlled Benchmark Snapshot (4 CPU Cores, Tamil Sample: 7.85s Audio)
+## Timeline Summary
 
-Before retiring `openai/whisper-tiny` and `dataoceanai/dolphin-tamil-int8`, all five self-hosted models were benchmarked side by side against the same native Tamil audio sample (`sarvam_samples/sarvam_sample_gokul.wav`, duration `7.85s`) on **4 allocated CPU cores** inside [`voice-engine/engine.py`](voice-engine/engine.py):
-
-| Model ID | Engine / Precision | Disk Size | Model Weight (RAM) | Process RSS | Latency | RTF | Accuracy Score |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`vasista22/whisper-tamil-small`** | CTranslate2 (`int8`) | **240.3 MB** | **~430 MB** | 646.1 MB | **4,384.7 ms** | 0.559x | **96.2%** |
-| **`ai4bharat/indicwav2vec-tamil`** | PyTorch (`fp32`) | **360.2 MB** | **~360 MB** | 698.1 MB | **1,362.8 ms** | 0.174x | **96.3%** |
-| **`ai4bharat/indicwav2vec-tamil-int8`** | PyTorch (`qint8`) | **116.1 MB** | **~180 MB** | 874.2 MB* | **844.0 ms** | 0.108x | **95.4%** |
-| **`dataoceanai/dolphin-tamil-int8`** | Sherpa-ONNX (`int8`) | **99.6 MB** | **~140 MB** | 706.4 MB* | **304.9 ms** | 0.039x | 95.2% (heuristic) |
-| **`openai/whisper-tiny`** | CTranslate2 (`int8`) | **74.6 MB** | **~150 MB** | 590.4 MB | **1,149.2 ms** | 0.146x | **70.0%** |
-
-*\*Note: Process RSS during sequential benchmarking reflects shared Python/PyTorch C++ framework memory retained by the allocator inside the same FastAPI worker process.*
-
-### Actual Tamil Transcript Output Comparison (`sarvam_sample_gokul.wav`)
-
-* **Expected Reference Speech:**  
-  *"வணக்கம்! உங்கள் சங்க மெம்பர்ஷிப் புதுப்பித்தல் கோரிக்கை பெறப்பட்டது. எங்கள் குழு விரைவில் உங்களை தொடர்பு கொள்ளும்."*
-
-| Model | Live Observed Transcript Output | Qualitative Assessment |
-| :--- | :--- | :--- |
-| **`vasista22/whisper-tamil-small`** | `வணக்கம் உங்கள் சங்கம் மெம்பர்ஷிப் புதுப்பித்தல் கோரிக்கை பெறப்பட்டது எங்கள் குழு விரைவில் உங்களைத் தொடர்பு கொள்ளும்` | **Best:** Clean Tamil spelling, accurate word spacing (`குழு விரைவில்`), proper grammar (`உங்களைத்`). |
-| **`ai4bharat/indicwav2vec-tamil` (FP32)** | `வணக்கம் உங்கள் சங்கம் மெம்பர்ஷிப் புதுப்பித்தல் கோரிக்கை பெறப்பட்டது எங்கள் குழுவிரைவில் உங்களைத் தொடர்பு கொள்ளும்` | **Very Good:** Strong phonetic match and ~3.2x faster; occasionally merges compound words (`குழுவிரைவில்`). |
-| **`ai4bharat/indicwav2vec-tamil-int8`** | `வணக்கம் உங்கள் சங்கம் மெம்பர்ஷிப் புதுப்பித்தல் கோரிக்கை் பெறப்பட்டது எங்கள் குழுவிரைவில் உங்களைத் தொடர்பு கொள்ளும்` | **Efficient:** Nearly identical accuracy to FP32 at **50% less model RAM** (~180 MB) and **~38% lower latency** (844 ms vs 1,363 ms). |
-| **`dataoceanai/dolphin-tamil-int8`** | `வணக்கம் உங்கங்கள் சங்கமெபர்ஷப் உதுப்பித்தல் கோரிக்கை பெறப்பட்டது குழுரைவில்ளை தொடர்பு கொும்.` | **Degraded:** Fastest decode (305 ms), but drops/corrupts Tamil characters (`உங்கங்கள்`, `சங்கமெபர்ஷப்`, `உதுப்பித்தல்`, `குழுரைவில்ளை`, `கொும்`). |
-| **`openai/whisper-tiny`** | `வணக்கம, உங்கள் சங்கம் நேன்பர் சித்துப்பிட்டல் கோரிக்கைப் பேரப்பட்டத்து என்கள் கூலுவிரைவில் கூங்களை தோடர்பு கொள்ளும்.` | **Unusable:** Heavy Tamil word hallucinations (`நேன்்பர்`, `சித்துப்பிட்டல்`, `கூலுவிரைவில்`, `கூங்களை`). |
+| Step | Date | Phase Name | Key Milestone & Outcome |
+| :--- | :--- | :--- | :--- |
+| **Step 1** | 2026-11-25 | Cloud Multimodal Baseline & Cost Study | Implemented Gemini Flash Pipeline 1 & compared Sarvam AI pricing ([`Whatsapp_Voice_AI_Overview.md`](Whatsapp_Voice_AI_Overview.md)). |
+| **Step 2** | 2026-11-26 | Self-Hosted Pivot: `vasista22` + Whisper Tiny Baseline | Built FastAPI Voice Engine (`5005`) & Voice Lab UI; `vasista22` hit **96.2%–96.3%** accuracy vs `whisper-tiny` (**70.0%**). |
+| **Step 3** | 2026-11-27 | Competitive Model Evaluation: AI4Bharat IndicWav2Vec (FP32) | Integrated non-autoregressive CTC (`~360 MB` RAM); cut latency **~3.2x** (`4.38s → 1.36s`) and enforced `< 500 MB` isolation. |
+| **Step 4** | 2026-11-30 | Model Compression: AI4Bharat IndicWav2Vec (INT8 Dynamic) | Quantized linear layers (`torch.qint8`); cut disk **67.8%** (`360.2 → 116.1 MB`), RAM **50%** (`~360 → ~180 MB`), latency **844 ms**. |
+| **Step 5** | 2026-11-30 | Ultra-Light ONNX Comparison: DataoceanAI Dolphin (INT8) | Tested `sherpa-onnx` C++ runtime (`99.6 MB` disk, **304.9 ms** decode), but exposed Tamil character corruption. |
+| **Step 6** | 2026-11-30 | Dynamic CPU/RAM Sandbox & Live Benchmark UX | Added OS core pinning (`1/2/4` cores), dynamic RAM budget validation, progressive 1-by-1 UI runner, and Windows stability fixes. |
+| **Step 7** | 2026-12-01 | Final Ticket-Creation Verdict & Cleanup | Confirmed `vasista22` excels on longer conversations & readable tickets; retired `whisper-tiny` & `dolphin-tamil-int8`, lazy-loaded PyTorch (`4.38s` startup). |
 
 ---
 
-## Stage-by-Stage Engineering Log
-
-### Stage 1: Cloud Baseline & Cost Analysis
-* **Initial Setup:** Integrated Google Gemini Flash (`gemini-3.1-flash-lite` / fallback chain) for multimodal voice-to-JSON transcription, intent detection, and WhatsApp button generation, alongside Sarvam AI cost evaluation (documented in [`Whatsapp_Voice_AI_Overview.md`](Whatsapp_Voice_AI_Overview.md)).
-* **Motivation for Self-Hosting:** For resident voice-to-ticket creation, we needed zero per-request API dependency, strict data privacy on local infrastructure, and predictable CPU/RAM execution budgets under a **500 MB model memory quota**.
-
-### Stage 2: Initial Self-Hosted Selection — `vasista22/whisper-tamil-small`
-* **Why `vasista22` was chosen first:** Fine-tuned specifically on native Tamil speech using Whisper Small, deployed locally via `faster-whisper` (CTranslate2 `int8`, `cpu_threads=4`, greedy `beam_size=1`, `vad_filter=True`).
-* **Baseline Comparison (`openai/whisper-tiny`):** Added OpenAI Whisper Tiny (~74.6 MB disk, ~150 MB RAM) as a fast multilingual baseline.
-* **Findings:**
-  * `vasista22` achieved **96.2% token log-probability confidence** and produced clean, grammatically accurate Tamil text in **~4.4s–9.2s** within a **~430 MB** model footprint.
-  * `openai/whisper-tiny` decoded in **~1.15s** (~150 MB RAM), but scored only **70.0%** with severe Tamil hallucinations.
-
-### Stage 3: Evaluating Competitive Architecture — `ai4bharat/indicwav2vec-tamil` (FP32)
-* **Why test IndicWav2Vec:** Whisper models are autoregressive transformers, which scale linearly with output token generation. AI4Bharat IndicWav2Vec is a **non-autoregressive CTC acoustic model**, decoding speech in a single parallel forward pass without autoregressive hallucination loops.
-* **Metrics Observed:**
-  * Ran in **Pure FP32** (~360.2 MB on disk, ~360 MB RAM).
-  * Cut transcription latency dramatically from **~4.38s down to ~1.36s** (**~3.2x faster** than `vasista22`) with **96.3%** live acoustic logit confidence.
-  * Trade-off: CTC models do not output native punctuation (commas/periods) and can fuse adjacent compound words (`குழுவிரைவில்`).
-
-### Stage 4: Compression & Quantization — `ai4bharat/indicwav2vec-tamil-int8`
-* **Goal:** Reduce disk size, memory occupancy, and CPU latency while keeping FP32 side by side for direct comparison.
-* **Implementation:** Applied PyTorch dynamic INT8 quantization (`torch.quantization.quantize_dynamic` over `{torch.nn.Linear}`, `dtype=torch.qint8`) and persisted the compressed weights separately under `voice-engine/models/wav2vec2-tamil-int8/quantized_state_dict.pt`.
-* **Efficiency Gains Verified:**
-  * **Disk Size:** Reduced by **67.8%** (**360.2 MB → 116.1 MB**).
-  * **Model RAM:** Reduced by **50%** (**~360 MB → ~180 MB**).
-  * **Latency (4 Cores):** Improved by **38.1%** (**1,362.8 ms → 844.0 ms**).
-  * **Accuracy Trade-off:** Minimal **0.9% delta** (**96.3% → 95.4%**), preserving nearly all Tamil word structure.
-
-### Stage 5: Ultra-Light ONNX Comparison — `dataoceanai/dolphin-tamil-int8`
-* **Goal:** Evaluate a native C++ ONNX runtime (`sherpa-onnx` `OfflineRecognizer.from_dolphin_ctc`) to eliminate PyTorch framework RAM overhead for ultra-constrained servers (e.g., 1 CPU core / Raspberry Pi).
-* **Metrics Observed:**
-  * Standalone ONNX model loaded in **0.63s**, process RSS was **~245 MB** (model weight **~140 MB**, disk **99.6 MB**), and latency dropped to **190–305 ms** on 4 cores (`436–566 ms` on 1 core).
-* **Why Dolphin Fell Short:** Despite unmatched speed and low RAM, Tamil phonetic reconstruction suffered frequent character omissions and syllable merges (`சங்கமெபர்ஷப்`, `உதுப்பித்தல்`, `குழுரைவில்ளை`, `கொும்`), making raw ticket descriptions hard for staff to read accurately.
-
-### Stage 6: Dynamic Resource Allocation & Single-Model Memory Isolation
-* **Single-Model Memory Isolation:** Enforced strict cache eviction (`unload_inactive_models` + `gc.collect()`) in `voice-engine/engine.py` so **only 1 active model** stays resident in RAM at any time.
-* **Hardware Sandbox Controls:** Added live UI & API controls (`cpu_cores`: `1 / 2 / 4` pinned via `psutil.Process.cpu_affinity`, `torch.set_num_threads`, CTranslate2 `cpu_threads`; `ram_quota_mb`: `200 / 350 / 500 / 1000 MB`) to test edge hardware feasibility.
-* **Progressive Benchmark UI & Reliability Fixes:**
-  * Replaced the blocking `/api/benchmark/compare` call with progressive model-by-model streaming execution and a live step banner.
-  * Used `pythonw.exe` + `FOR_DISABLE_CONSOLE_CTRL_HANDLER=1` + automatic stale port `5005` cleanup on Windows to prevent empty terminal popups and `forrtl: error (200)` crashes.
+## Step-by-Step Detailed Breakdown
 
 ---
 
-## Stage 7: Final Production Conclusions & Model Retirement
+### Step 1: Cloud Multimodal Baseline & Economics Study (`2026-11-25`)
+* **Related Commits:** `b31c2b8`, `2aef641`, `aa4b53e`, `5c3686f`
+* **Objective:** Establish a working WhatsApp voice-note ingestion pipeline and evaluate commercial Tamil Speech-to-Text costs.
+* **What Was Implemented:**
+  * Built [`src/services/gemini.service.js`](src/services/gemini.service.js) using `@google/genai` with candidate fallback (`gemini-3.1-flash-lite` → `gemini-3.5-flash-lite` → `gemini-3.5-flash`).
+  * Configured structured JSON extraction directly from `.ogg`/Opus audio (`transcript`, `language_detected`, `accuracy_confidence_percent`, `intent`, `summary`, `reply_text`, and Meta-compliant interactive buttons).
+  * Added quota-saving guards: short-audio rejection (`< 4 KB` / `~1.5s`), anti-spam rate limiting (`5 voice notes / 10 minutes`), and `IRRELEVANT` topic deflection.
+  * Generated 5 native Tamil speaker reference audio samples (`vijay`, `gokul`, `mani`, `shruti`, `suhani`) in `sarvam_samples/`.
+* **Cost & Architectural Finding:**
+  * Sarvam AI's 3-step pipeline (Saaras v2 STT + Sarvam-2B LLM + Bulbul v3 TTS) carried ~₹0.60–₹0.85/request after 100 one-time credits (~₹31,500–₹38,250/month at 45k requests).
+  * **Motivation for Self-Hosting:** For standalone **voice-to-ticket creation without external API dependency**, full data privacy, and predictable hosting infrastructure, the project pivoted to evaluating self-hosted CPU ASR models under a strict **500 MB model memory budget**.
 
-### Key Observation on Long Conversations & Ticket Creation
-When comparing all candidates for Sangam's core use case — **non-LLM Tamil voice notes for support ticket creation (especially longer spoken complaints)** — **`vasista22/whisper-tamil-small`** outperformed every other self-hosted model:
-1. **Long-Form Conversational Coherence:** Whisper's encoder-decoder attention maintains sentence context across longer, multi-clause Tamil voice notes, preserving proper word boundaries and readability for human staff.
-2. **Noise & Natural Speech Resilience:** Handled real-world pacing and natural Tamil inflections cleanly without dropping syllables (`vasista22` scored 96.2% clean text vs Dolphin's corrupted output).
-3. **CTC Alternative When Speed/RAM Dominate:** For sub-second responses or strict 200–350 MB RAM limits, **`ai4bharat/indicwav2vec-tamil-int8`** (`844 ms`, `~180 MB`) proved strictly better than FP32 (half the RAM, faster inference, virtually identical Tamil quality).
+---
 
-### Active vs. Retired Models
-* **Retained in Voice Lab & Engine:**
-  * `vasista22/whisper-tamil-small` — **Primary Accuracy Winner** (best for long Tamil conversations & formal ticket descriptions)
-  * `ai4bharat/indicwav2vec-tamil` — **CTC Pure FP32 Baseline**
-  * `ai4bharat/indicwav2vec-tamil-int8` — **Compressed INT8 Efficiency Winner** (50% less RAM, sub-second CTC)
-  * `gemini-3.1-flash-lite` — **Cloud Multimodal Reference** (end-to-end intent + structured reply)
-* **Retired & Removed from Models & UI:**
-  * `openai/whisper-tiny` — Poor Tamil fidelity (70% baseline, heavy hallucinations)
-  * `dataoceanai/dolphin-tamil-int8` — High character corruption on Tamil speech despite low latency
+### Step 2: Initial Self-Hosted Selection — `vasista22 Tamil Whisper Small` & `Whisper Tiny` Baseline (`2026-11-26`)
+* **Related Commits:** `1770729`, `9f41330`, `92f386d`, `bce6a8d`, `c6eb032`, `af4f145`
+* **Objective:** Stand up a dedicated Python FastAPI CPU inference microservice on port `5005` (`voice-engine/engine.py`), select a high-accuracy Tamil Whisper model, and benchmark it against a lightweight baseline.
+* **What Was Implemented:**
+  * Deployed **`vasista22/whisper-tamil-small`** (`voice-engine/models/whisper-ta-small/`, **240.3 MB** on disk) via `faster-whisper` (CTranslate2 `compute_type="int8"`, `cpu_threads=4`).
+  * Added **`openai/whisper-tiny`** (`voice-engine/models/whisper-tiny/`, **74.6 MB** on disk) as a fast multilingual baseline.
+  * Built the React **Voice Lab & Benchmarks** tab ([`client/src/components/VoiceLab.jsx`](client/src/components/VoiceLab.jsx)) and Node.js proxy service ([`src/services/voiceEngine.service.js`](src/services/voiceEngine.service.js)).
+  * Replaced fixed confidence values with real token log-probability scoring (`exp(avg_logprob) * (1 - no_speech_prob)`) and optimized decoding with greedy `beam_size=1`, `best_of=1`, `vad_filter=True`.
+* **Observed Metrics (4 Cores, Native Tamil Samples):**
+
+  | Model | Disk Size | Model Weight (RAM) | Latency (4 Cores) | Accuracy | Sample Output Quality |
+  | :--- | :--- | :--- | :--- | :--- | :--- |
+  | **`vasista22/whisper-tamil-small`** | 240.3 MB | ~430 MB | **4.38s – 9.20s** | **96.2% – 96.3%** | Clean Tamil spelling & proper word boundaries |
+  | **`openai/whisper-tiny`** | 74.6 MB | ~150 MB | **~1.15s** | **70.0%** | Severe hallucinations (`நேன்்பர்`, `சித்துப்பிட்டல்`, `கூலுவிரைவில்`) |
+
+* **Key Takeaway:** `vasista22` delivered top-tier Tamil fidelity, whereas `openai/whisper-tiny` was unsuitable for production Tamil tickets. However, Whisper's autoregressive decoder still took **4.4s–9.2s** on CPU.
+
+---
+
+### Step 3: Checking Competitive Architecture — `AI4Bharat IndicWav2Vec Tamil (Pure FP32)` (`2026-11-27`)
+* **Related Commits:** `619d6d8`, `5d28dbe`, `91dea93`, `148613c`, `cb11fc8`, `053bd34`
+* **Objective:** Test a non-autoregressive Connectionist Temporal Classification (CTC) acoustic model tuned specifically on Indian Tamil speech to cut CPU latency without losing Tamil phonetic accuracy.
+* **What Was Implemented:**
+  * Integrated **`ai4bharat/indicwav2vec-tamil`** (`voice-engine/models/wav2vec2-tamil/`, **360.2 MB** on disk) using Hugging Face `transformers` (`AutoProcessor`, `AutoModelForCTC`) on PyTorch CPU in **Pure FP32** precision.
+  * Added live character-level softmax logit probability scoring across non-padding tokens.
+  * Implemented **Single-Model Dynamic Isolation** (`unload_inactive_models()` + `gc.collect()`) so switching between models immediately unloads the previous model from RAM to stay under the **500 MB model budget**.
+  * Added an **Architecture Inspector** UI breaking down Model Weights vs Runtime Framework Base (`Python + PyTorch C++`) vs Total Process RSS, plus Allocated Core CPU % vs Host System CPU %.
+* **Observed Metrics (vs `vasista22` on 4 Cores, `sarvam_sample_gokul.wav`):**
+  * **Latency:** Dropped from `4,384.7 ms` to **`1,362.8 ms`** (**~3.2x faster**, RTF **0.174x**).
+  * **Accuracy:** **`96.3%`** on `gokul.wav` (`95.4%` on `vijay.wav`).
+  * **Model RAM:** **`~360 MB`** (pure FP32 weights).
+* **Trade-Off Observed:** Single-pass CTC eliminated decoder loops and cut latency dramatically, but CTC lacks a language-model punctuation layer and occasionally merges adjacent compound words (`குழுவிரைவில்`) or mishears initial phonemes on some speakers (`வணக்கம்` → `வழக்கம்` on `vijay.wav`).
+
+---
+
+### Step 4: Model Compression for Efficiency — `AI4Bharat IndicWav2Vec Tamil (INT8)` (`2026-11-30`)
+* **Related Commit:** `ca21ec2`
+* **Objective:** Compress the FP32 Wav2Vec2 model via INT8 quantization while preserving FP32 as a separate side-by-side entry so resource savings and accuracy impact could be measured directly.
+* **What Was Implemented:**
+  * Applied PyTorch dynamic INT8 quantization (`torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)`).
+  * Saved quantized weights separately to disk (`voice-engine/models/wav2vec2-tamil-int8/quantized_state_dict.pt`) alongside standard base config loading.
+  * Registered `ai4bharat/indicwav2vec-tamil-int8` across `engine.py`, `voiceEngine.service.js`, and `VoiceLab.jsx` cards/reference table.
+* **Direct FP32 vs INT8 Comparison (`sarvam_sample_gokul.wav`, 4 Cores):**
+
+  | Metric | IndicWav2Vec (Pure FP32) | IndicWav2Vec (INT8 Dynamic) | Efficiency Improvement |
+  | :--- | :--- | :--- | :--- |
+  | **Disk Size** | 360.2 MB | **116.1 MB** | **-67.8% smaller** |
+  | **Model RAM** | ~360 MB | **~180 MB** | **-50.0% RAM saved** |
+  | **Latency (4 Cores)** | 1,362.8 ms | **844.0 ms** (`778.8 ms` on `vijay.wav`) | **~38–42% faster** |
+  | **Accuracy Confidence** | 96.3% | **95.4%** (`94.7%` on `vijay.wav`) | Only ~0.7%–0.9% delta |
+
+* **Key Takeaway:** INT8 dynamic quantization strictly outperformed FP32 in latency, RAM, and disk footprint with negligible accuracy loss.
+
+---
+
+### Step 5: Ultra-Light ONNX Comparison — `DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)` (`2026-11-30`)
+* **Related Commit:** `2c65f32`
+* **Objective:** Evaluate a native C++ ONNX runtime (`sherpa-onnx` + `soundfile`) with zero PyTorch overhead to see if an ultra-lightweight (`~140 MB` RAM) model could deliver fast, usable Tamil transcription on low-end CPU or Raspberry Pi servers.
+* **What Was Implemented:**
+  * Installed `sherpa-onnx==2.0.3` and `soundfile==0.14.0` in `voice-engine/.venv/`.
+  * Downloaded `dolphin-tamil-int8` (**99.6 MB** total on disk; `model.int8.onnx` + `tokens.txt`) and loaded it via `sherpa_onnx.OfflineRecognizer.from_dolphin_ctc(..., provider="cpu")`.
+  * Integrated `dataoceanai/dolphin-tamil-int8` across single-model testing and multi-model benchmarking.
+* **Observed Metrics (`sarvam_sample_gokul.wav`):**
+  * **Standalone Model Load:** `0.63s`; standalone process RSS **~245 MB** (model weight **~140 MB**).
+  * **Latency:** **`190–304.9 ms`** on 4 cores (`RTF: 0.022–0.039`); **`436–566.3 ms`** even when locked to **1 CPU core**.
+  * **Observed Tamil Transcript:**
+    > `"வணக்கம் உங்கங்கள் சங்கமெபர்ஷப் உதுப்பித்தல் கோரிக்கை பெறப்பட்டது குழுரைவில்ளை தொடர்பு கொும்."`
+* **Key Takeaway:** While speed (`< 310 ms`) and RAM (`~140 MB`) were unmatched, Dolphin dropped syllables and distorted Tamil words (`சங்கமெபர்ஷப்`, `உதுப்பித்தல்`, `குழுரைவில்ளை`, `கொும்`), making it unreliable for staff-facing ticket descriptions.
+
+---
+
+### Step 6: Dynamic Resource Sandbox, Progressive Benchmark UX & Windows Reliability (`2026-11-30`)
+* **Related Commits:** `0993146`, `a324b1b`, `85beebb`, `8b54dd4`, `a13d7c0`, `d1d1cc9`
+* **Objective:** Eliminate UI freezes, empty states, Windows console popups, and server aborts while enabling real hardware constraint simulation (`1 CPU core / 500 MB RAM` testing).
+* **What Was Implemented:**
+  * **Dynamic CPU Core & RAM Quota Sandbox:**
+    * UI controls added for **CPU Cores (`1`, `2`, `4`)** and **RAM Budget Quota (`200 MB`, `350 MB`, `500 MB`, `1000 MB`)** passed via `cpu_cores` and `ram_quota_mb` query parameters.
+    * Backend enforces OS hardware core pinning (`psutil.Process.cpu_affinity(list(range(allocated_cores)))`) alongside `torch.set_num_threads(allocated_cores)` and CTranslate2 `cpu_threads`.
+    * Verified strict **1-core testing** (e.g., `vasista22` at **8,799.8 ms** on 1 core vs `4,384.7 ms` on 4 cores) and **1 active model in RAM** via `active_cache_key` eviction.
+  * **Progressive Multi-Model Benchmark UI:**
+    * Replaced blocking monolithic `/api/benchmark/compare` UI calls with sequential per-model `/api/benchmark/transcribe` execution, live progress bar (`Step X of N`), standby cards, and immediate per-card result streaming.
+  * **Windows Process Stability Fixes:**
+    * Switched Node child spawn from `python.exe` to **`pythonw.exe`** to suppress empty terminal windows on Windows.
+    * Added `FOR_DISABLE_CONSOLE_CTRL_HANDLER=1` to stop Intel Fortran (`forrtl: error (200)`) aborts and added automatic cleanup of stale PIDs on port `5005`.
+
+---
+
+### Step 7: Final Production Conclusions, Long-Conversation Findings & Model Retirement (`2026-12-01`)
+* **Related Commit:** `8ec40df`
+* **Key Decision Finding (Non-LLM Ticket Creation & Longer Tamil Conversations):**
+  * Sangam's ticket-creation flow sends raw ASR transcripts directly into support tickets **without LLM post-processing**.
+  * On longer multi-clause Tamil conversations and formal complaints, **`vasista22/whisper-tamil-small`** consistently outperformed all faster alternatives:
+    1. **Contextual Accuracy Across Long Audio:** Encoder-decoder attention maintains sentence-level coherence across longer utterances without syllable drops (`96.2%–96.3%` fidelity, clean spaces, e.g., `குழு விரைவில்` instead of `குழுவிரைவில்`, and zero greeting misrecognitions like `வழக்கம்`).
+    2. **Acceptable SLA for Tickets:** A ~4–6 second transcription window is completely natural when submitting a support ticket, prioritizing human readability over sub-second raw speed.
+    3. **Role of IndicWav2Vec INT8:** Retained as the lightweight efficiency option (`~180 MB` RAM, `< 1s` CTC) when strict RAM/CPU constraints override formatting, alongside FP32 for precision comparison and Gemini Flash Lite for cloud reference.
+* **Cleanup & Startup Optimization Applied:**
+  * **Retired Models Removed:** Removed `openai/whisper-tiny` and `dataoceanai/dolphin-tamil-int8` from `voice-engine/engine.py`, `src/services/voiceEngine.service.js`, `client/src/components/VoiceLab.jsx` (cards, benchmark list, reference table), and `test/test_voice_lab_e2e.js`.
+  * **Lazy Import Optimization:** Moved `import torch` and `from transformers import AutoProcessor, AutoModelForCTC` (previously **~19.8s** top-level import overhead) inside the Wav2Vec2 path in [`voice-engine/engine.py`](voice-engine/engine.py). Cold engine startup dropped from **> 25s (timeout risk)** to **4.38s**, with initial idle RSS dropping to **~391.6 MB**.
+  * **End-to-End Verification (`test/test_voice_lab_e2e.js`):** Verified all remaining models cleanly (`vasista22`: `6,171.9 ms` / `96.3%`; `indicwav2vec` FP32: `1,377.8 ms` / `95.4%`; `indicwav2vec` INT8: `778.8 ms` / `94.7%`; 4-model comparison matrix: `9,875 ms`).
