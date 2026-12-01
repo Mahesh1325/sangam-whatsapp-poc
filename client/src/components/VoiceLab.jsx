@@ -284,28 +284,6 @@ export default function VoiceLab() {
       isCloud: false,
     },
     {
-      key: 'dolphin',
-      id: 'dataoceanai/dolphin-tamil-int8',
-      name: 'DataoceanAI Dolphin (INT8)',
-      hostTag: 'SELF-HOSTED CPU',
-      badge: '⚡ Sub-200ms ONNX',
-      color: '#6366f1',
-      modelRam: '~140 MB',
-      estTime: '~0.2s',
-      isCloud: false,
-    },
-    {
-      key: 'tiny',
-      id: 'openai/whisper-tiny',
-      name: 'OpenAI Whisper Tiny',
-      hostTag: 'SELF-HOSTED CPU',
-      badge: '⚡ Sub-Second Speed',
-      color: '#f59e0b',
-      modelRam: '~150 MB',
-      estTime: '~0.8s',
-      isCloud: false,
-    },
-    {
       key: 'gemini',
       id: 'gemini-3.1-flash-lite',
       name: 'Gemini 3.1 Flash Lite',
@@ -1062,109 +1040,7 @@ export default function VoiceLab() {
                 </div>
               </div>
 
-              {/* Option 2c: DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8) */}
-              <div 
-                onClick={() => setSelectedModel('dataoceanai/dolphin-tamil-int8')}
-                style={{
-                  background: selectedModel === 'dataoceanai/dolphin-tamil-int8' ? 'rgba(99, 102, 241, 0.08)' : 'var(--surface-elevated)',
-                  border: selectedModel === 'dataoceanai/dolphin-tamil-int8' ? '2px solid #6366f1' : '1px solid var(--border)',
-                  borderRadius: '10px',
-                  padding: '16px',
-                  cursor: 'pointer',
-                  position: 'relative',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <span style={{
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      background: 'rgba(99, 102, 241, 0.2)',
-                      color: '#6366f1',
-                      padding: '3px 8px',
-                      borderRadius: '4px',
-                    }}>
-                      Self-Hosted CPU
-                    </span>
-                    <span style={{
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      background: 'rgba(99, 102, 241, 0.12)',
-                      color: '#4f46e5',
-                      padding: '3px 6px',
-                      borderRadius: '4px',
-                    }}>
-                      C++ ONNX INT8
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '11px', color: '#6366f1', fontWeight: '700' }}>
-                    ⚡ Sub-200ms (~140MB)
-                  </span>
-                </div>
-                <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
-                  DataoceanAI Dolphin Tamil (INT8)
-                </div>
-                <div style={{ fontSize: '11px', fontWeight: '600', color: '#6366f1', marginTop: '2px' }}>
-                  Type: Sherpa-ONNX Native C++ CTC
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Zero PyTorch overhead (~140 MB RAM, 104 MB disk). Fastest near-instant CPU decoding (~190ms).
-                </div>
-              </div>
-
-              {/* Option 3: OpenAI Whisper Tiny */}
-              <div 
-                onClick={() => setSelectedModel('openai/whisper-tiny')}
-                style={{
-                  background: selectedModel === 'openai/whisper-tiny' ? 'rgba(245, 158, 11, 0.08)' : 'var(--surface-elevated)',
-                  border: selectedModel === 'openai/whisper-tiny' ? '2px solid #f59e0b' : '1px solid var(--border)',
-                  borderRadius: '10px',
-                  padding: '16px',
-                  cursor: 'pointer',
-                  position: 'relative',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <span style={{
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      background: 'rgba(245, 158, 11, 0.2)',
-                      color: '#f59e0b',
-                      padding: '3px 8px',
-                      borderRadius: '4px',
-                    }}>
-                      Self-Hosted CPU
-                    </span>
-                    <span style={{
-                      fontSize: '11px',
-                      fontWeight: '700',
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      color: '#d97706',
-                      padding: '3px 6px',
-                      borderRadius: '4px',
-                    }}>
-                      INT8 Quantized
-                    </span>
-                  </div>
-                  <span style={{ fontSize: '11px', color: '#f59e0b', fontWeight: '700' }}>
-                    ⚡ Sub-Second Speed
-                  </span>
-                </div>
-                <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>
-                  OpenAI Whisper Tiny
-                </div>
-                <div style={{ fontSize: '11px', fontWeight: '600', color: '#f59e0b', marginTop: '2px' }}>
-                  Type: Lightweight Multilingual Transformer
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Ultra-lightweight baseline model (~75 MB disk, ~150 MB RAM). Fastest sub-second inference.
-                </div>
-              </div>
-
-              {/* Option 4: Google Gemini */}
+              {/* Option 3: Google Gemini */}
               <div 
                 onClick={() => setSelectedModel('gemini-3.1-flash-lite')}
                 style={{
@@ -1346,7 +1222,7 @@ export default function VoiceLab() {
                 left: 0,
                 right: 0,
                 height: '4px',
-                background: singleResult.type === 'cloud' ? '#3b82f6' : (singleResult.model_id?.includes('tiny') ? '#f59e0b' : '#10b981'),
+                background: singleResult.type === 'cloud' ? '#3b82f6' : '#10b981',
               }} />
 
               {/* Header */}
@@ -1537,7 +1413,7 @@ export default function VoiceLab() {
                     <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>RAM Process Working Set (RSS)</span>
                     {singleResult.type !== 'cloud' && (
                       <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '700' }}>
-                        Model: ~{singleResult.modelMemoryMb || (singleResult.model_id?.includes('dolphin') ? 140 : (singleResult.model_id?.includes('int8') ? 180 : (singleResult.model_id?.includes('wav2vec') ? 360 : (singleResult.model_id?.includes('tiny') ? 150 : 430))))} MB
+                        Model: ~{singleResult.modelMemoryMb || (singleResult.model_id?.includes('int8') ? 180 : (singleResult.model_id?.includes('wav2vec') ? 360 : 430))} MB
                       </span>
                     )}
                   </div>
@@ -1706,7 +1582,7 @@ export default function VoiceLab() {
                 2. Run Side-by-Side Comparison Benchmark
               </h3>
               <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                Feeds the exact same audio clip simultaneously to <strong>vasista22 Tamil Whisper Small</strong>, <strong>AI4Bharat IndicWav2Vec (FP32)</strong>, <strong>AI4Bharat IndicWav2Vec (INT8)</strong>, <strong>DataoceanAI Dolphin (INT8)</strong>, <strong>OpenAI Whisper Tiny</strong>, and <strong>Google Gemini Flash Lite</strong>.
+                Feeds the exact same audio clip sequentially to <strong>vasista22 Tamil Whisper Small</strong>, <strong>AI4Bharat IndicWav2Vec (FP32)</strong>, <strong>AI4Bharat IndicWav2Vec (INT8)</strong>, and <strong>Google Gemini Flash Lite</strong>.
               </p>
             </div>
 
@@ -1804,7 +1680,7 @@ export default function VoiceLab() {
               gap: '10px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669', fontWeight: '700', fontSize: '13px' }}>
-                <span>✓</span> Multi-Model Benchmark Completed — All 6 models evaluated side-by-side.
+                <span>✓</span> Multi-Model Benchmark Completed — All {BENCHMARK_MODELS.length} models evaluated side-by-side.
               </div>
               <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                 Compare latency, accuracy, CPU core load, and RAM occupancy below.
@@ -2084,34 +1960,6 @@ export default function VoiceLab() {
                     <td style={{ padding: '12px', fontWeight: '600' }}>~180 MB</td>
                     <td style={{ padding: '12px', color: '#0891b2', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
                     <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>8-bit quantized on disk (116 MB), 50% lighter RAM footprint, sub-second inference</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px', fontWeight: '600', color: '#6366f1' }}>
-                      DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(99,102,241,0.15)', color: '#6366f1', padding: '2px 6px', borderRadius: '4px' }}>
-                        Sherpa-ONNX Native C++ CTC
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px' }}>INT8 (Sherpa-ONNX C++) • CPU</td>
-                    <td style={{ padding: '12px', fontWeight: '600' }}>~140 MB</td>
-                    <td style={{ padding: '12px', color: '#6366f1', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
-                    <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Ultra-low CPU & RAM, Raspberry Pi, near-instant sub-200ms decoding with zero PyTorch overhead</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px', fontWeight: '600', color: '#f59e0b' }}>
-                      OpenAI Whisper Tiny
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: '700', background: 'rgba(245,158,11,0.15)', color: '#f59e0b', padding: '2px 6px', borderRadius: '4px' }}>
-                        Autoregressive Transformer
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px' }}>INT8 (CTranslate2) • CPU</td>
-                    <td style={{ padding: '12px', fontWeight: '600' }}>~150 MB</td>
-                    <td style={{ padding: '12px', color: '#f59e0b', fontWeight: '600' }}>Measured Dynamically per Conversation</td>
-                    <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>Ultra-low resource devices, sub-second transcription, multi-lingual audio triage</td>
                   </tr>
                   <tr>
                     <td style={{ padding: '12px', fontWeight: '600', color: '#3b82f6' }}>

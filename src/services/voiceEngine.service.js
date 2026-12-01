@@ -104,8 +104,8 @@ class VoiceEngineService {
 
     engineProcess.unref();
 
-    // Poll until ready (up to 15 seconds)
-    for (let i = 0; i < 15; i++) {
+    // Poll until ready (up to 30 seconds for cold PyTorch/Transformers startup)
+    for (let i = 0; i < 30; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const curStatus = await this.getStatus();
       if (curStatus.isRunning) {
@@ -184,28 +184,6 @@ class VoiceEngineService {
         description: '8-bit dynamically quantized Wav2Vec2 CTC acoustic model on disk. 50% lighter RAM footprint (~180 MB) with AVX2 accelerated inference.',
       },
       {
-        id: 'dataoceanai/dolphin-tamil-int8',
-        name: 'DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)',
-        displayName: 'Dolphin Tamil (Sherpa-ONNX INT8)',
-        provider: 'Self-Hosted CPU',
-        type: 'sherpa_onnx',
-        size: '~104 MB',
-        memory: '~140 MB RAM (INT8)',
-        badge: 'Lightest CPU & RAM (~190ms)',
-        description: 'Native C++ ONNX runtime inference with zero PyTorch overhead. Ultra-low RAM (~140 MB) and near-instant decoding.',
-      },
-      {
-        id: 'openai/whisper-tiny',
-        name: 'OpenAI Whisper Tiny',
-        displayName: 'Whisper Tiny (Fast Baseline)',
-        provider: 'Self-Hosted CPU',
-        type: 'whisper',
-        size: '~75 MB',
-        memory: '~150 MB RAM',
-        badge: 'Lightweight & Fast',
-        description: 'Sub-second multilingual baseline model for low-resource server environments.',
-      },
-      {
         id: 'gemini-3.1-flash-lite',
         name: 'Google Gemini 3.1 Flash Lite',
         displayName: 'Gemini 3.1 Flash Lite (Cloud)',
@@ -220,10 +198,10 @@ class VoiceEngineService {
   }
 
   /**
-   * Transcribe using local self-hosted faster-whisper
+   * Transcribe using local self-hosted voice engine
    * @param {Buffer} audioBuffer - Binary WAV/OGG
    * @param {string} filename - filename
-   * @param {string} modelId - 'vasista22/whisper-tamil-small' or 'openai/whisper-tiny'
+   * @param {string} modelId - 'vasista22/whisper-tamil-small', 'ai4bharat/indicwav2vec-tamil', or 'ai4bharat/indicwav2vec-tamil-int8'
    */
   async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
     // Ensure engine is running
@@ -260,21 +238,14 @@ class VoiceEngineService {
 
     let modelDisplayName = 'vasista22 Tamil Whisper Small';
     let modelType = 'whisper';
-    const isDolphin = modelId.toLowerCase().includes('dolphin') || modelId.toLowerCase().includes('sherpa');
-    const isWav2Vec = !isDolphin && (modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic'));
+    const isWav2Vec = modelId.toLowerCase().includes('wav2vec') || modelId.toLowerCase().includes('indic');
     const isInt8 = modelId.toLowerCase().includes('int8') || modelId.toLowerCase().includes('quant');
-    if (isDolphin) {
-      modelDisplayName = 'DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)';
-      modelType = 'sherpa_onnx';
-    } else if (isWav2Vec) {
+    if (isWav2Vec) {
       modelDisplayName = isInt8 ? 'AI4Bharat IndicWav2Vec Tamil (Compressed INT8)' : 'AI4Bharat IndicWav2Vec Tamil (Pure FP32)';
       modelType = 'wav2vec2';
-    } else if (modelId.toLowerCase().includes('tiny')) {
-      modelDisplayName = 'OpenAI Whisper Tiny';
-      modelType = 'whisper';
     }
 
-    const defaultModelMem = isDolphin ? 140 : (isWav2Vec ? (isInt8 ? 180 : 360) : (modelId.toLowerCase().includes('tiny') ? 150 : 430));
+    const defaultModelMem = isWav2Vec ? (isInt8 ? 180 : 360) : 430;
     const modelMemory = data.model_memory_mb || defaultModelMem;
     const processRss = data.memory_mb || 700;
     const runtimeBase = data.runtime_base_memory_mb != null ? data.runtime_base_memory_mb : Math.max(0, Math.round((processRss - modelMemory) * 10) / 10);
@@ -407,21 +378,7 @@ class VoiceEngineService {
       results.indicwav2vec_int8 = { error: err.message };
     }
 
-    // 2c. DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)
-    try {
-      results.dolphin = await this.transcribeWhisper(audioBuffer, filename, 'dataoceanai/dolphin-tamil-int8', options);
-    } catch (err) {
-      results.dolphin = { error: err.message };
-    }
-
-    // 3. Whisper Tiny Baseline
-    try {
-      results.tiny = await this.transcribeWhisper(audioBuffer, filename, 'openai/whisper-tiny', options);
-    } catch (err) {
-      results.tiny = { error: err.message };
-    }
-
-    // 4. Gemini Cloud
+    // 3. Gemini Cloud
     try {
       results.gemini = await this.transcribeGemini(audioBuffer, mimeType, 'gemini-3.1-flash-lite');
     } catch (err) {

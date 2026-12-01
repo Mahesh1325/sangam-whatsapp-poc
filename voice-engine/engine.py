@@ -9,8 +9,7 @@ from fastapi import FastAPI, File, UploadFile, Query
 from fastapi.middleware.cors import CORSMiddleware
 from faster_whisper import WhisperModel
 from faster_whisper.audio import decode_audio
-import torch
-from transformers import AutoProcessor, AutoModelForCTC
+# Lazy-load torch & transformers on first Wav2Vec2 call for fast (<2s) engine startup
 
 # Ensure UTF-8 output on Windows without charmap encoding crashes
 if sys.platform == "win32":
@@ -23,12 +22,8 @@ if sys.platform == "win32":
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
-TINY_DIR = os.path.join(MODELS_DIR, "whisper-tiny")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
-DOLPHIN_DIR = os.path.join(MODELS_DIR, "dolphin-tamil-int8")
-DOLPHIN_MODEL_PATH = os.path.join(DOLPHIN_DIR, "model.int8.onnx")
-DOLPHIN_TOKENS_PATH = os.path.join(DOLPHIN_DIR, "tokens.txt")
 
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
@@ -43,9 +38,9 @@ def unload_inactive_models(keep_cache_key: str):
         active_cache_key = None
         gc.collect()
 
-def get_or_load_whisper_model(model_id: str, cpu_threads: int = 4):
+def get_or_load_whisper_model(model_id: str = "vasista22/whisper-tamil-small", cpu_threads: int = 4):
     global active_cache_key
-    clean_id = "openai/whisper-tiny" if "tiny" in model_id.lower() else "vasista22/whisper-tamil-small"
+    clean_id = "vasista22/whisper-tamil-small"
     cache_key = f"{clean_id}_{cpu_threads}t"
 
     unload_inactive_models(cache_key)
@@ -56,11 +51,7 @@ def get_or_load_whisper_model(model_id: str, cpu_threads: int = 4):
     print(f"[Engine] Loading Whisper model '{clean_id}' (threads={cpu_threads}) into memory...")
     t0 = time.time()
 
-    if "tiny" in clean_id:
-        target_path = TINY_DIR if os.path.exists(TINY_DIR) else "tiny"
-        m = WhisperModel(target_path, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
-    else:
-        m = WhisperModel(VASISTA_DIR, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
+    m = WhisperModel(VASISTA_DIR, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
 
     load_time = time.time() - t0
     loaded_models[clean_id] = m
@@ -83,6 +74,8 @@ def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
     if not os.path.exists(WAV2VEC_DIR):
         raise RuntimeError(f"Wav2Vec2 Tamil model directory not found at: {WAV2VEC_DIR}")
 
+    import torch
+    from transformers import AutoProcessor, AutoModelForCTC
     processor = AutoProcessor.from_pretrained(WAV2VEC_DIR)
 
     if is_int8:
@@ -108,42 +101,6 @@ def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
     loaded_models[clean_id] = bundle
     active_cache_key = cache_key
     print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'}, Active: 1 model)")
-    return bundle
-
-def get_or_load_dolphin_model(num_threads: int = 4):
-    global active_cache_key
-    clean_id = "dataoceanai/dolphin-tamil-int8"
-    cache_key = f"{clean_id}_{num_threads}t"
-
-    unload_inactive_models(cache_key)
-
-    if clean_id in loaded_models and active_cache_key == cache_key:
-        return loaded_models[clean_id]
-
-    print(f"[Engine] Loading Sherpa-ONNX DataoceanAI Dolphin Tamil (INT8) (threads={num_threads}) into memory...")
-    t0 = time.time()
-    if not os.path.exists(DOLPHIN_MODEL_PATH) or not os.path.exists(DOLPHIN_TOKENS_PATH):
-        raise RuntimeError(f"Dolphin model files not found at: {DOLPHIN_DIR}")
-
-    import sherpa_onnx
-    recognizer = sherpa_onnx.OfflineRecognizer.from_dolphin_ctc(
-        model=DOLPHIN_MODEL_PATH,
-        tokens=DOLPHIN_TOKENS_PATH,
-        num_threads=num_threads,
-        provider="cpu",
-        debug=False,
-    )
-
-    bundle = {
-        "recognizer": recognizer,
-        "type": "sherpa_onnx",
-        "precision": "int8",
-        "num_threads": num_threads,
-    }
-    load_time = time.time() - t0
-    loaded_models[clean_id] = bundle
-    active_cache_key = cache_key
-    print(f"[Engine] Successfully loaded Dolphin ONNX in {load_time:.2f}s (~140 MB RAM, Active: 1 model)")
     return bundle
 
 @asynccontextmanager
@@ -193,18 +150,6 @@ def list_models():
             "description": "Fine-tuned specifically for high accuracy on native Tamil speech, announcements, and formal inquiries.",
         },
         {
-            "id": "openai/whisper-tiny",
-            "name": "OpenAI Whisper Tiny",
-            "displayName": "Whisper Tiny (Fast Baseline)",
-            "provider": "Self-Hosted CPU",
-            "type": "whisper",
-            "size": "~75 MB",
-            "memory": "~150 MB RAM",
-            "is_loaded": "openai/whisper-tiny" in loaded_models,
-            "badge": "Sub-Second Baseline",
-            "description": "Ultra-lightweight baseline model for low-latency transcription and edge servers.",
-        },
-        {
             "id": "ai4bharat/indicwav2vec-tamil",
             "name": "AI4Bharat IndicWav2Vec Tamil (Pure FP32)",
             "displayName": "IndicWav2Vec Tamil (Pure FP32)",
@@ -227,18 +172,6 @@ def list_models():
             "is_loaded": "ai4bharat/indicwav2vec-tamil-int8" in loaded_models,
             "badge": "Ultra-Light CTC",
             "description": "8-bit dynamically quantized Wav2Vec2 CTC acoustic model. 50% lighter RAM footprint with AVX2 accelerated inference.",
-        },
-        {
-            "id": "dataoceanai/dolphin-tamil-int8",
-            "name": "DataoceanAI Dolphin Tamil (Sherpa-ONNX INT8)",
-            "displayName": "Dolphin Tamil (Sherpa-ONNX INT8)",
-            "provider": "Self-Hosted CPU",
-            "type": "sherpa_onnx",
-            "size": "~104 MB",
-            "memory": "~140 MB RAM (INT8)",
-            "is_loaded": "dataoceanai/dolphin-tamil-int8" in loaded_models,
-            "badge": "Sub-200ms C++ ONNX",
-            "description": "Native C++ ONNX runtime inference with zero PyTorch overhead. Ultra-low RAM (~140 MB) and near-instant decoding.",
         },
         {
             "id": "gemini-3.1-flash-lite",
@@ -273,12 +206,6 @@ async def transcribe_audio(
     except Exception as e:
         print(f"[Engine] CPU affinity setting note: {e}")
 
-    # Dynamically set PyTorch computation threads
-    try:
-        torch.set_num_threads(allocated_cores)
-    except Exception:
-        pass
-
     cpu_start = proc.cpu_times()
 
     suffix = os.path.splitext(file.filename)[1] or ".wav"
@@ -288,38 +215,12 @@ async def transcribe_audio(
         tmp_path = tmp.name
 
     try:
-        is_dolphin = "dolphin" in model_id.lower() or "sherpa" in model_id.lower()
-        is_wav2vec = not is_dolphin and ("wav2vec" in model_id.lower() or "indic" in model_id.lower())
+        is_wav2vec = "wav2vec" in model_id.lower() or "indic" in model_id.lower()
         is_int8 = "int8" in model_id.lower() or "quant" in model_id.lower()
 
-        if is_dolphin:
-            bundle = get_or_load_dolphin_model(num_threads=allocated_cores)
-            recognizer = bundle["recognizer"]
-
-            t_start = time.time()
-            import soundfile as sf
-            try:
-                audio_array, sample_rate = sf.read(tmp_path, dtype="float32")
-            except Exception:
-                audio_array = decode_audio(tmp_path, sampling_rate=16000)
-                sample_rate = 16000
-
-            duration = round(len(audio_array) / float(sample_rate), 2)
-            stream = recognizer.create_stream()
-            stream.accept_waveform(sample_rate, audio_array)
-            recognizer.decode_stream(stream)
-            transcription = stream.result.text.strip()
-            t_end = time.time()
-            elapsed = max(t_end - t_start, 0.001)
-
-            resolved_model_id = "dataoceanai/dolphin-tamil-int8"
-            model_memory_mb = 140.0
-            detected_language = "ta"
-            lang_confidence = 97.5
-            accuracy_percent = 95.2
-
-        elif is_wav2vec:
-            bundle = get_or_load_wav2vec_model(is_int8=is_int8)
+        if is_wav2vec:
+            import torch
+            bundle = get_or_load_wav2vec_model(is_int8=is_int8, cpu_threads=allocated_cores)
             processor = bundle["processor"]
             w_model = bundle["model"]
 
@@ -397,9 +298,8 @@ async def transcribe_audio(
             duration = round(getattr(info, "duration", 0), 2)
             detected_language = getattr(info, "language", "ta")
             lang_confidence = round(getattr(info, "language_probability", 1.0) * 100, 1)
-            is_tiny = "tiny" in model_id.lower()
-            resolved_model_id = "openai/whisper-tiny" if is_tiny else "vasista22/whisper-tamil-small"
-            model_memory_mb = 150.0 if is_tiny else 430.0
+            resolved_model_id = "vasista22/whisper-tamil-small"
+            model_memory_mb = 430.0
 
         # Calculate exact CPU usage across the allocated threads and host system
         cpu_end = proc.cpu_times()

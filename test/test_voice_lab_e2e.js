@@ -88,45 +88,7 @@ async function runE2ETests() {
     transcript: resWavInt8.transcript,
   });
 
-  // 4c. Test dataoceanai/dolphin-tamil-int8 (Sherpa-ONNX INT8)
-  console.log('\n3c. Testing dataoceanai/dolphin-tamil-int8 (Self-Hosted CPU Sherpa-ONNX INT8 CTC)...');
-  const tDolphin = Date.now();
-  const resDolphin = await voiceEngine.transcribeSingle(
-    audioBuffer,
-    'sarvam_sample_vijay.wav',
-    'audio/wav',
-    'dataoceanai/dolphin-tamil-int8'
-  );
-  console.log('✅ dolphin (INT8) Result in', Date.now() - tDolphin, 'ms:', {
-    model: resDolphin.modelDisplayName,
-    latency: resDolphin.modelLatencyMs,
-    accuracy: resDolphin.accuracyPercent,
-    rtf: resDolphin.rtf,
-    cpu: resDolphin.cpuPercent,
-    ram: resDolphin.memoryMb,
-    transcript: resDolphin.transcript,
-  });
-
-  // 5. Test openai/whisper-tiny
-  console.log('\n4. Testing openai/whisper-tiny (Self-Hosted CPU INT8 Baseline)...');
-  const t1 = Date.now();
-  const resTiny = await voiceEngine.transcribeSingle(
-    audioBuffer,
-    'sarvam_sample_vijay.wav',
-    'audio/wav',
-    'openai/whisper-tiny'
-  );
-  console.log('✅ whisper-tiny Result in', Date.now() - t1, 'ms:', {
-    model: resTiny.modelDisplayName,
-    latency: resTiny.modelLatencyMs,
-    accuracy: resTiny.accuracyPercent,
-    rtf: resTiny.rtf,
-    cpu: resTiny.cpuPercent,
-    ram: resTiny.memoryMb,
-    transcript: resTiny.transcript,
-  });
-
-  // 6. Test Google Gemini Cloud
+  // 5. Test Google Gemini Cloud
   console.log('\n5. Testing gemini-3.1-flash-lite (Cloud Multimodal)...');
   const t2 = Date.now();
   try {
@@ -155,8 +117,6 @@ async function runE2ETests() {
   console.log('- Vasista Transcript:', compRes.vasista?.transcript, `(RAM: ${compRes.vasista?.memoryMb} MB)`);
   console.log('- IndicWav2Vec (FP32) Transcript:', compRes.indicwav2vec?.transcript, `(RAM: ${compRes.indicwav2vec?.memoryMb} MB)`);
   console.log('- IndicWav2Vec (INT8) Transcript:', compRes.indicwav2vec_int8?.transcript, `(RAM: ${compRes.indicwav2vec_int8?.memoryMb} MB)`);
-  console.log('- Dolphin (INT8) Transcript:', compRes.dolphin?.transcript, `(RAM: ${compRes.dolphin?.memoryMb} MB)`);
-  console.log('- Tiny Transcript:', compRes.tiny?.transcript, `(RAM: ${compRes.tiny?.memoryMb} MB)`);
   console.log('- Gemini Transcript:', compRes.gemini?.transcript || compRes.gemini?.error);
 
   console.log('\n🎉 ALL TESTS COMPLETED SUCCESSFULLY!');
