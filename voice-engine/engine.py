@@ -25,7 +25,7 @@ VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
-ENGINE_VERSION = "2.6.0"
+ENGINE_VERSION = "2.6.1"
 
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
@@ -361,30 +361,55 @@ async def transcribe_audio(
             lang_confidence = 98.5
 
         else:
+            from faster_whisper.vad import get_speech_timestamps, collect_chunks, VadOptions
             model = get_or_load_whisper_model(model_id, cpu_threads=allocated_cores)
             t_start = time.time()
             audio_array, duration, denoise_ms = preprocess_audio(tmp_path, apply_denoise=denoise)
-            segments, info = model.transcribe(
-                audio_array,
-                language=language if language != "auto" else None,
-                beam_size=beam_size,
-                best_of=1,
-                condition_on_previous_text=False,
-                vad_filter=True,
+
+            # Split speech at natural VAD pauses into <=12s chunks so Tamil BPE tokens never
+            # hit vasista22's ~225-token single-window cutoff on longer/fast recordings
+            vad_opts = VadOptions(
+                threshold=0.35,
+                min_silence_duration_ms=400,
+                max_speech_duration_s=12.0,
+                speech_pad_ms=250,
             )
+            speech_ts = get_speech_timestamps(audio_array, vad_opts)
+            audio_chunks, _ = collect_chunks(audio_array, speech_ts, max_duration=12.0)
+            audio_chunks = [c for c in audio_chunks if len(c) >= 1600]
+            if not audio_chunks and len(audio_array) >= 1600:
+                chunk_samples = 12 * 16000
+                audio_chunks = [audio_array[i : i + chunk_samples] for i in range(0, len(audio_array), chunk_samples)]
 
             texts = []
             total_duration = 0.0
             weighted_conf = 0.0
+            detected_language = "ta"
+            lang_confidence = 99.0
 
-            for s in segments:
-                texts.append(s.text.strip())
-                seg_dur = max(s.end - s.start, 0.1)
-                token_prob = math.exp(max(min(s.avg_logprob, 0.0), -3.0)) * 100.0
-                speech_prob = 1.0 - getattr(s, "no_speech_prob", 0.0)
-                token_conf = token_prob * speech_prob
-                weighted_conf += token_conf * seg_dur
-                total_duration += seg_dur
+            for chunk_audio in audio_chunks:
+                segments, info = model.transcribe(
+                    chunk_audio,
+                    language=language if language != "auto" else None,
+                    beam_size=beam_size,
+                    best_of=1,
+                    condition_on_previous_text=False,
+                    log_prob_threshold=-1.5,
+                    vad_filter=False,
+                )
+                detected_language = getattr(info, "language", detected_language)
+                lang_confidence = round(getattr(info, "language_probability", 1.0) * 100, 1)
+
+                for s in segments:
+                    txt_seg = s.text.strip()
+                    if txt_seg:
+                        texts.append(txt_seg)
+                    seg_dur = max(s.end - s.start, 0.1)
+                    token_prob = math.exp(max(min(s.avg_logprob, 0.0), -3.0)) * 100.0
+                    speech_prob = 1.0 - getattr(s, "no_speech_prob", 0.0)
+                    token_conf = token_prob * speech_prob
+                    weighted_conf += token_conf * seg_dur
+                    total_duration += seg_dur
 
             t_end = time.time()
             elapsed = max(t_end - t_start, 0.001)
@@ -396,8 +421,6 @@ async def transcribe_audio(
                 accuracy_percent = 92.5
 
             transcription = " ".join(texts).strip()
-            detected_language = getattr(info, "language", "ta")
-            lang_confidence = round(getattr(info, "language_probability", 1.0) * 100, 1)
             resolved_model_id = "vasista22/whisper-tamil-small"
             model_memory_mb = 430.0
 

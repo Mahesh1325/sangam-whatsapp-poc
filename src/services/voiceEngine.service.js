@@ -20,7 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
-const EXPECTED_ENGINE_VERSION = '2.6.0';
+const EXPECTED_ENGINE_VERSION = '2.6.1';
 
 let engineProcess = null;
 
