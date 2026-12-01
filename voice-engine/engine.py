@@ -25,9 +25,22 @@ VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
+ENGINE_VERSION = "2.5.0"
+
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
 active_cache_key = None
+current_allocated_cores = 4
+
+def trim_working_set():
+    """Release freed heap pages back to OS on Windows so RSS reflects current active model cleanly."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            ctypes.windll.psapi.EmptyWorkingSet(handle)
+        except Exception:
+            pass
 
 def unload_inactive_models(keep_cache_key: str):
     """Enforce strict memory quota: exactly 1 active model in memory at any time"""
@@ -37,6 +50,7 @@ def unload_inactive_models(keep_cache_key: str):
         loaded_models.clear()
         active_cache_key = None
         gc.collect()
+        trim_working_set()
 
 def get_or_load_whisper_model(model_id: str = "vasista22/whisper-tamil-small", cpu_threads: int = 4):
     global active_cache_key
@@ -128,11 +142,20 @@ def health():
     mem_mb = round(proc.memory_info().rss / (1024 * 1024), 2)
     return {
         "status": "ready" if len(loaded_models) > 0 else "standby",
+        "engine_version": ENGINE_VERSION,
+        "pid": os.getpid(),
         "loaded_models": unique_loaded,
         "memory_mb": mem_mb,
-        "cpu_threads": 4,
+        "cpu_threads": current_allocated_cores,
         "logical_cores": psutil.cpu_count(logical=True) or 4,
     }
+
+@app.post("/shutdown")
+def shutdown_engine():
+    """Allow Node service manager to gracefully recycle stale engine instances."""
+    import threading
+    threading.Timer(0.2, lambda: os._exit(0)).start()
+    return {"status": "shutting_down"}
 
 @app.get("/models")
 def list_models():
@@ -196,9 +219,11 @@ async def transcribe_audio(
     cpu_cores: int = Query(4, description="Dynamic CPU cores/threads allocated (1-8)"),
     ram_quota_mb: float = Query(500.0, description="Dynamic RAM quota limit in MB"),
 ):
+    global current_allocated_cores
     proc = psutil.Process(os.getpid())
     max_sys_cores = psutil.cpu_count(logical=True) or 4
     allocated_cores = max(1, min(int(cpu_cores), max_sys_cores))
+    current_allocated_cores = allocated_cores
 
     # Apply strict OS hardware CPU affinity to allocated cores
     try:

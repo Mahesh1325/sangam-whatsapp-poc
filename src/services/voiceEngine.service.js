@@ -20,6 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
+const EXPECTED_ENGINE_VERSION = '2.5.0';
 
 let engineProcess = null;
 
@@ -52,8 +53,21 @@ class VoiceEngineService {
    */
   async startEngine() {
     const status = await this.getStatus();
-    if (status.isRunning) {
+    if (status.isRunning && status.engine_version === EXPECTED_ENGINE_VERSION) {
       return { success: true, message: 'Voice engine is already running', status };
+    }
+
+    if (status.isRunning && status.engine_version !== EXPECTED_ENGINE_VERSION) {
+      console.log(`🔄 [VoiceEngine] Detected outdated engine version (${status.engine_version || 'legacy'}). Restarting to v${EXPECTED_ENGINE_VERSION}...`);
+      try {
+        await fetch(`${ENGINE_URL}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1000) });
+      } catch {}
+      if (status.pid) {
+        try {
+          require('child_process').execSync(`taskkill /F /PID ${status.pid}`);
+        } catch {}
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600));
     }
 
     if (!fs.existsSync(PYTHON_EXE)) {
@@ -204,9 +218,9 @@ class VoiceEngineService {
    * @param {string} modelId - 'vasista22/whisper-tamil-small', 'ai4bharat/indicwav2vec-tamil', or 'ai4bharat/indicwav2vec-tamil-int8'
    */
   async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
-    // Ensure engine is running
+    // Ensure engine is running and up to date
     const status = await this.getStatus();
-    if (!status.isRunning) {
+    if (!status.isRunning || status.engine_version !== EXPECTED_ENGINE_VERSION) {
       await this.startEngine();
     }
 
