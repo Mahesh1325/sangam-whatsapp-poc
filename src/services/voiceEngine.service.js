@@ -20,7 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
-const EXPECTED_ENGINE_VERSION = '2.5.0';
+const EXPECTED_ENGINE_VERSION = '2.5.1';
 
 let engineProcess = null;
 
@@ -64,7 +64,7 @@ class VoiceEngineService {
       } catch {}
       if (status.pid) {
         try {
-          require('child_process').execSync(`taskkill /F /PID ${status.pid}`);
+          require('child_process').execSync(`taskkill /F /PID ${status.pid}`, { stdio: 'ignore' });
         } catch {}
       }
       await new Promise((resolve) => setTimeout(resolve, 600));

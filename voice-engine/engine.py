@@ -25,7 +25,7 @@ VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
-ENGINE_VERSION = "2.5.0"
+ENGINE_VERSION = "2.5.1"
 
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
@@ -37,8 +37,13 @@ def trim_working_set():
     if sys.platform == "win32":
         try:
             import ctypes
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            ctypes.windll.psapi.EmptyWorkingSet(handle)
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
+            psapi.EmptyWorkingSet.restype = wintypes.BOOL
+            psapi.EmptyWorkingSet(kernel32.GetCurrentProcess())
         except Exception:
             pass
 
@@ -93,16 +98,25 @@ def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
     processor = AutoProcessor.from_pretrained(WAV2VEC_DIR)
 
     if is_int8:
+        import gc
         # Load base model structure and apply INT8 dynamic quantization
-        model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
-        model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
+        fp32_tmp = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
+        model = torch.quantization.quantize_dynamic(fp32_tmp, {torch.nn.Linear}, dtype=torch.qint8)
+        del fp32_tmp
+        gc.collect()
         state_dict_path = os.path.join(WAV2VEC_INT8_DIR, "quantized_state_dict.pt")
         if os.path.exists(state_dict_path):
-            model.load_state_dict(torch.load(state_dict_path, weights_only=False))
+            sd = torch.load(state_dict_path, weights_only=False)
+            model.load_state_dict(sd)
+            del sd
         model.eval()
+        gc.collect()
+        trim_working_set()
     else:
+        import gc
         model = AutoModelForCTC.from_pretrained(WAV2VEC_DIR)
         model.eval()
+        gc.collect()
 
     bundle = {
         "processor": processor,
