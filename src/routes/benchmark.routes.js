@@ -6,7 +6,7 @@ const router = express.Router();
 
 // Middleware for raw audio uploads (e.g., from browser microphone MediaRecorder)
 const rawAudioParser = express.raw({
-  type: ['audio/*', 'application/octet-stream', 'video/ogg'],
+  type: ['audio/*', 'application/octet-stream', 'video/ogg', 'video/webm', 'video/mp4'],
   limit: '25mb',
 });
 
@@ -129,10 +129,11 @@ router.post('/transcribe', rawAudioParser, async (req, res) => {
     const modelId = req.query.model_id || req.headers['x-model-id'] || req.body?.modelId || 'vasista22/whisper-tamil-small';
     const cpuCores = parseInt(req.query.cpu_cores || req.headers['x-cpu-cores'] || req.body?.cpuCores || '4', 10);
     const ramQuotaMb = parseFloat(req.query.ram_quota_mb || req.headers['x-ram-quota'] || req.body?.ramQuotaMb || '500');
+    const denoise = req.query.denoise !== 'false' && req.headers['x-denoise'] !== 'false' && req.body?.denoise !== false;
 
-    console.log(`🎙️ [Benchmark API] Single Model Test: ${modelId} | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | File: ${filename}`);
+    console.log(`🎙️ [Benchmark API] Single Model Test: ${modelId} | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | Denoise: ${denoise} | File: ${filename}`);
 
-    const result = await voiceEngine.transcribeSingle(audioBuffer, filename, mimeType, modelId, { cpuCores, ramQuotaMb });
+    const result = await voiceEngine.transcribeSingle(audioBuffer, filename, mimeType, modelId, { cpuCores, ramQuotaMb, denoise });
     res.json(result);
   } catch (err) {
     console.error('❌ [Benchmark API] Transcribe error:', err.message);
@@ -155,10 +156,11 @@ router.post('/compare', rawAudioParser, async (req, res) => {
 
     const cpuCores = parseInt(req.query.cpu_cores || req.headers['x-cpu-cores'] || req.body?.cpuCores || '4', 10);
     const ramQuotaMb = parseFloat(req.query.ram_quota_mb || req.headers['x-ram-quota'] || req.body?.ramQuotaMb || '500');
+    const denoise = req.query.denoise !== 'false' && req.headers['x-denoise'] !== 'false' && req.body?.denoise !== false;
 
-    console.log(`🎙️ [Benchmark API] Running Multi-Model Comparison | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | File: ${filename}`);
+    console.log(`🎙️ [Benchmark API] Running Multi-Model Comparison | Cores: ${cpuCores} | RAM Quota: ${ramQuotaMb}MB | Denoise: ${denoise} | File: ${filename}`);
 
-    const comparison = await voiceEngine.runComparison(audioBuffer, filename, mimeType, { cpuCores, ramQuotaMb });
+    const comparison = await voiceEngine.runComparison(audioBuffer, filename, mimeType, { cpuCores, ramQuotaMb, denoise });
     res.json(comparison);
   } catch (err) {
     console.error('❌ [Benchmark API] Compare error:', err.message);

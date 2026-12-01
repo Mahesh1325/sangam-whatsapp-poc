@@ -20,7 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
-const EXPECTED_ENGINE_VERSION = '2.5.1';
+const EXPECTED_ENGINE_VERSION = '2.6.0';
 
 let engineProcess = null;
 
@@ -235,6 +235,7 @@ class VoiceEngineService {
       model_id: modelId,
       cpu_cores: options.cpuCores || 4,
       ram_quota_mb: options.ramQuotaMb || 500,
+      denoise: options.denoise !== false ? 'true' : 'false',
     });
 
     const res = await fetch(`${ENGINE_URL}/transcribe?${query.toString()}`, {
@@ -298,6 +299,8 @@ class VoiceEngineService {
       quotaLimitMb: quotaLimit,
       quotaStatus: quotaStatus,
       isUnderQuota: isUnder,
+      denoiseApplied: data.denoise_applied !== undefined ? data.denoise_applied : (options.denoise !== false),
+      denoiseMs: data.denoise_ms || 0,
       cost: '₹0.00 (Self-Hosted CPU)',
     };
   }

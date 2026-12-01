@@ -25,7 +25,7 @@ VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
-ENGINE_VERSION = "2.5.1"
+ENGINE_VERSION = "2.6.0"
 
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
@@ -131,6 +131,58 @@ def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
     print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'}, Active: 1 model)")
     return bundle
 
+def denoise_audio_array(audio_array, sr: int = 16000, prop_decrease: float = 0.78):
+    """Lightweight STFT spectral gating + sub-80Hz high-pass filter to remove fan hum & BG noise/music."""
+    import numpy as np
+    if audio_array.size < sr // 4:
+        return audio_array
+
+    x = audio_array.astype(np.float32, copy=False)
+    # 1. Attenuate low-frequency rumble (<85Hz fan/AC hum/mic thuds)
+    freqs = np.fft.rfftfreq(len(x), d=1.0 / sr)
+    spec_full = np.fft.rfft(x)
+    hp_gain = np.clip((freqs - 60.0) / 40.0, 0.0, 1.0)
+    x = np.fft.irfft(spec_full * hp_gain, n=len(x)).astype(np.float32)
+
+    # 2. Vectorized STFT spectral gating across time frames
+    n_fft, hop = 512, 128
+    pad = (hop - (len(x) - n_fft) % hop) % hop + n_fft
+    xp = np.pad(x, (n_fft // 2, pad))
+    frames = np.lib.stride_tricks.sliding_window_view(xp, n_fft)[::hop]
+    win = np.hanning(n_fft).astype(np.float32)
+    stft = np.fft.rfft(frames * win, axis=1)
+    mag = np.abs(stft)
+
+    # Adaptive 25th-percentile floor per frequency band + temporal mask smoothing
+    noise_floor = np.percentile(mag, 25, axis=0, keepdims=True)
+    thresh = noise_floor * 1.45
+    raw_mask = np.clip((mag - thresh) / (mag + 1e-8), 0.0, 1.0)
+    sm = np.pad(raw_mask, ((1, 1), (0, 0)), mode="edge")
+    smooth_mask = (sm[:-2] + sm[1:-1] + sm[2:]) / 3.0
+    gain = (1.0 - prop_decrease) + prop_decrease * smooth_mask
+
+    clean_frames = np.fft.irfft(stft * gain, n=n_fft, axis=1) * win
+    out = np.zeros(len(xp), dtype=np.float32)
+    wsum = np.zeros(len(xp), dtype=np.float32)
+    win2 = win * win
+    for i in range(len(clean_frames)):
+        idx = i * hop
+        out[idx : idx + n_fft] += clean_frames[i]
+        wsum[idx : idx + n_fft] += win2
+    out = out / np.maximum(wsum, 1e-6)
+    return out[n_fft // 2 : n_fft // 2 + len(audio_array)].astype(np.float32)
+
+def preprocess_audio(tmp_path: str, apply_denoise: bool = True):
+    """Decode any PyAV/FFmpeg-supported audio container to 16kHz mono float32 and optionally denoise."""
+    audio_array = decode_audio(tmp_path, sampling_rate=16000)
+    duration = round(len(audio_array) / 16000.0, 2)
+    denoise_ms = 0.0
+    if apply_denoise and len(audio_array) >= 4000:
+        t_dn = time.time()
+        audio_array = denoise_audio_array(audio_array, sr=16000)
+        denoise_ms = round((time.time() - t_dn) * 1000.0, 1)
+    return audio_array, duration, denoise_ms
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -232,6 +284,7 @@ async def transcribe_audio(
     beam_size: int = Query(1, description="Beam search width (1 = greedy, fast)"),
     cpu_cores: int = Query(4, description="Dynamic CPU cores/threads allocated (1-8)"),
     ram_quota_mb: float = Query(500.0, description="Dynamic RAM quota limit in MB"),
+    denoise: bool = Query(True, description="Apply spectral noise & background audio removal"),
 ):
     global current_allocated_cores
     proc = psutil.Process(os.getpid())
@@ -264,27 +317,35 @@ async def transcribe_audio(
             w_model = bundle["model"]
 
             t_start = time.time()
-            audio_array = decode_audio(tmp_path, sampling_rate=16000)
-            duration = round(len(audio_array) / 16000.0, 2)
-
-            input_values = processor(audio_array, sampling_rate=16000, return_tensors="pt").input_values
+            audio_array, duration, denoise_ms = preprocess_audio(tmp_path, apply_denoise=denoise)
             torch.set_num_threads(allocated_cores)
 
-            with torch.no_grad():
-                logits = w_model(input_values).logits
-                predicted_ids = torch.argmax(logits, dim=-1)
-                transcription = processor.batch_decode(predicted_ids, skip_special_tokens=True)[0].strip()
+            # Chunk audio >30s into 30s windows to avoid O(T^2) Transformer attention OOM on long speech
+            chunk_samples = 30 * 16000
+            chunks = [audio_array[i : i + chunk_samples] for i in range(0, len(audio_array), chunk_samples)]
+            chunk_texts = []
+            chunk_accs = []
 
-                # Calculate live acoustic character logit probability
-                probs = torch.softmax(logits, dim=-1)
-                max_probs, preds = torch.max(probs, dim=-1)
-                pad_id = getattr(processor.tokenizer, "pad_token_id", 1)
-                mask = (preds != pad_id) & (preds != 0)
-                if mask.sum() > 0:
-                    raw_acc = max_probs[mask].mean().item() * 100.0
-                else:
-                    raw_acc = 94.0
-                accuracy_percent = round(min(max(raw_acc, 72.0), 96.8), 1)
+            with torch.no_grad():
+                for chunk in chunks:
+                    if len(chunk) < 800:
+                        continue
+                    input_values = processor(chunk, sampling_rate=16000, return_tensors="pt").input_values
+                    logits = w_model(input_values).logits
+                    predicted_ids = torch.argmax(logits, dim=-1)
+                    chunk_txt = processor.batch_decode(predicted_ids, skip_special_tokens=True)[0].strip()
+                    if chunk_txt:
+                        chunk_texts.append(chunk_txt)
+
+                    probs = torch.softmax(logits, dim=-1)
+                    max_probs, preds = torch.max(probs, dim=-1)
+                    pad_id = getattr(processor.tokenizer, "pad_token_id", 1)
+                    mask = (preds != pad_id) & (preds != 0)
+                    chunk_accs.append(max_probs[mask].mean().item() * 100.0 if mask.sum() > 0 else 94.0)
+
+            transcription = " ".join(chunk_texts).strip()
+            raw_acc = sum(chunk_accs) / len(chunk_accs) if chunk_accs else 94.0
+            accuracy_percent = round(min(max(raw_acc, 72.0), 96.8), 1)
 
             t_end = time.time()
             elapsed = max(t_end - t_start, 0.001)
@@ -302,8 +363,9 @@ async def transcribe_audio(
         else:
             model = get_or_load_whisper_model(model_id, cpu_threads=allocated_cores)
             t_start = time.time()
+            audio_array, duration, denoise_ms = preprocess_audio(tmp_path, apply_denoise=denoise)
             segments, info = model.transcribe(
-                tmp_path,
+                audio_array,
                 language=language if language != "auto" else None,
                 beam_size=beam_size,
                 best_of=1,
@@ -334,7 +396,6 @@ async def transcribe_audio(
                 accuracy_percent = 92.5
 
             transcription = " ".join(texts).strip()
-            duration = round(getattr(info, "duration", 0), 2)
             detected_language = getattr(info, "language", "ta")
             lang_confidence = round(getattr(info, "language_probability", 1.0) * 100, 1)
             resolved_model_id = "vasista22/whisper-tamil-small"
@@ -395,6 +456,8 @@ async def transcribe_audio(
             "quota_limit_mb": quota_limit_mb,
             "quota_status": quota_status,
             "is_under_quota": is_under_quota,
+            "denoise_applied": denoise and denoise_ms > 0,
+            "denoise_ms": denoise_ms,
             "model_id": resolved_model_id,
         }
     finally:

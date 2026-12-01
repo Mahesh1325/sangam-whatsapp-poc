@@ -29,6 +29,7 @@ export default function VoiceLab() {
   const [isRunningTest, setIsRunningTest] = useState(false);
   const [allocatedCpus, setAllocatedCpus] = useState(4); // 1, 2, or 4 cores
   const [ramQuotaBudget, setRamQuotaBudget] = useState(500); // 200, 350, 500, or 1000 MB
+  const [enableDenoise, setEnableDenoise] = useState(true); // Spectral Noise & BG Removal step
   const [activePipelineStep, setActivePipelineStep] = useState(0);
   const [singleResult, setSingleResult] = useState(null);
   const [comparisonResults, setComparisonResults] = useState(null);
@@ -51,11 +52,14 @@ export default function VoiceLab() {
     { title: 'WhatsApp Bot Response Synthesis', detail: 'Drafting English reply and interactive action buttons' },
     { title: 'Finalizing Telemetry', detail: 'Compiling accuracy score and latency metrics' },
   ] : [
-    { title: 'Audio Ingestion & Preprocessing', detail: 'Normalizing 16kHz audio waveform' },
-    { title: 'Dispatching to Faster-Whisper Microservice', detail: 'Sending audio to Python engine on port 5005' },
-    { title: 'Acoustic Model Inference (4 CPU Threads)', detail: 'Beam search decoding across Tamil speech frames' },
-    { title: 'Log-Probability & Confidence Analysis', detail: 'Measuring token accuracy and speech probabilities' },
-    { title: 'Resource Telemetry Collection', detail: 'Capturing CPU thread load & RAM occupancy' },
+    { title: 'Audio Ingestion & Format Decoding', detail: 'Decoding WAV, OGG, MP3, M4A, WEBM waveform to 16kHz' },
+    {
+      title: enableDenoise ? 'Noise & Background Audio Suppression' : 'Noise Suppression (Bypassed)',
+      detail: enableDenoise ? 'Running STFT spectral gating & 85Hz rumble filter' : 'Passing raw un-denoised speech directly to engine',
+    },
+    { title: 'Dispatching to Self-Hosted Voice Engine', detail: 'Sending clean waveform to Python engine on port 5005' },
+    { title: `Acoustic Model Inference (${allocatedCpus} Core${allocatedCpus > 1 ? 's' : ''})`, detail: 'Decoding Tamil speech across pinned CPU threads' },
+    { title: 'Confidence & Resource Telemetry', detail: 'Measuring token accuracy, denoise time & Process RSS' },
   ];
 
   // Fetch status, models & audio samples
@@ -230,6 +234,7 @@ export default function VoiceLab() {
         model_id: selectedModel,
         cpu_cores: allocatedCpus,
         ram_quota_mb: ramQuotaBudget,
+        denoise: enableDenoise ? 'true' : 'false',
       });
 
       const res = await fetch(`/api/benchmark/transcribe?${queryParams.toString()}`, {
@@ -336,6 +341,7 @@ export default function VoiceLab() {
             model_id: m.id,
             cpu_cores: allocatedCpus,
             ram_quota_mb: ramQuotaBudget,
+            denoise: enableDenoise ? 'true' : 'false',
           });
 
           const res = await fetch(`/api/benchmark/transcribe?${queryParams.toString()}`, {
@@ -704,7 +710,7 @@ export default function VoiceLab() {
           }}>
             <input
               type="file"
-              accept="audio/*"
+              accept="audio/*,.wav,.ogg,.opus,.mp3,.m4a,.webm,.flac,.aac"
               id="voiceLabFileInput"
               style={{ display: 'none' }}
               onChange={handleFileUpload}
@@ -724,7 +730,7 @@ export default function VoiceLab() {
                 fontSize: '13px',
               }}
             >
-              <Upload size={16} /> Choose Audio File (.wav, .ogg, .mp3)
+              <Upload size={16} /> Choose Audio File (.wav, .ogg, .mp3, .m4a, .webm, .flac)
             </label>
             {audioBlob && (
               <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '8px' }}>
@@ -861,6 +867,42 @@ export default function VoiceLab() {
                 >
                   <div>{r.label}</div>
                   <div style={{ fontSize: '9px', fontWeight: '500', color: 'var(--text-secondary)', marginTop: '2px' }}>{r.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Audio Denoise / BG Suppression Toggle */}
+          <div style={{ background: 'var(--surface-elevated)', padding: '12px 14px', borderRadius: '8px' }}>
+            <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Volume2 size={14} color="#8b5cf6" />
+              Noise & BG Music Removal:
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {[
+                { val: true, label: 'Denoise ON', desc: 'STFT + 85Hz Filter' },
+                { val: false, label: 'Raw Audio', desc: 'Bypass Filter' },
+              ].map((d) => (
+                <button
+                  key={String(d.val)}
+                  type="button"
+                  onClick={() => setEnableDenoise(d.val)}
+                  style={{
+                    flex: 1,
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    border: enableDenoise === d.val ? '2px solid #8b5cf6' : '1px solid var(--border)',
+                    background: enableDenoise === d.val ? 'rgba(139, 92, 246, 0.15)' : 'var(--surface)',
+                    color: enableDenoise === d.val ? '#8b5cf6' : 'var(--text-primary)',
+                    cursor: 'pointer',
+                    fontWeight: '700',
+                    fontSize: '12px',
+                    textAlign: 'center',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <div>{d.label}</div>
+                  <div style={{ fontSize: '10px', fontWeight: '500', color: 'var(--text-secondary)', marginTop: '2px' }}>{d.desc}</div>
                 </button>
               ))}
             </div>
@@ -1516,6 +1558,12 @@ export default function VoiceLab() {
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span style={{ color: 'var(--text-secondary)' }}>Vector Engine:</span>
                           <span style={{ color: 'var(--text-primary)' }}>AVX2 / CTranslate2 INT8 & PyTorch FP32</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ color: 'var(--text-secondary)' }}>Noise Suppression Step:</span>
+                          <strong style={{ color: singleResult.denoiseApplied ? '#8b5cf6' : 'var(--text-secondary)' }}>
+                            {singleResult.denoiseApplied ? `Active (${singleResult.denoiseMs || 0} ms)` : 'Bypassed'}
+                          </strong>
                         </div>
                       </div>
                     </div>
