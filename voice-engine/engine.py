@@ -25,7 +25,7 @@ VASISTA_DIR = os.path.join(MODELS_DIR, "whisper-ta-small")
 WAV2VEC_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil")
 WAV2VEC_INT8_DIR = os.path.join(MODELS_DIR, "wav2vec2-tamil-int8")
 
-ENGINE_VERSION = "2.6.1"
+ENGINE_VERSION = "2.6.2"
 
 # Model cache - Strictly enforces single-model memory isolation (at most 1 active model)
 loaded_models = {}
@@ -131,17 +131,17 @@ def get_or_load_wav2vec_model(is_int8: bool = False, cpu_threads: int = 4):
     print(f"[Engine] Successfully loaded Wav2Vec2 CTC in {load_time:.2f}s ({'INT8 Quantized ~180MB' if is_int8 else 'Pure FP32 ~360MB'}, Active: 1 model)")
     return bundle
 
-def denoise_audio_array(audio_array, sr: int = 16000, prop_decrease: float = 0.78):
-    """Lightweight STFT spectral gating + sub-80Hz high-pass filter to remove fan hum & BG noise/music."""
+def denoise_audio_array(audio_array, sr: int = 16000, prop_decrease: float = 0.55):
+    """Gentle STFT spectral gating + sub-55Hz rumble filter preserving soft speech & second speakers."""
     import numpy as np
     if audio_array.size < sr // 4:
         return audio_array
 
     x = audio_array.astype(np.float32, copy=False)
-    # 1. Attenuate low-frequency rumble (<85Hz fan/AC hum/mic thuds)
+    # 1. Gentle sub-55Hz rumble cut (preserves male/female speech fundamentals & soft dialogue)
     freqs = np.fft.rfftfreq(len(x), d=1.0 / sr)
     spec_full = np.fft.rfft(x)
-    hp_gain = np.clip((freqs - 60.0) / 40.0, 0.0, 1.0)
+    hp_gain = np.clip((freqs - 35.0) / 35.0, 0.0, 1.0)
     x = np.fft.irfft(spec_full * hp_gain, n=len(x)).astype(np.float32)
 
     # 2. Vectorized STFT spectral gating across time frames
@@ -153,9 +153,9 @@ def denoise_audio_array(audio_array, sr: int = 16000, prop_decrease: float = 0.7
     stft = np.fft.rfft(frames * win, axis=1)
     mag = np.abs(stft)
 
-    # Adaptive 25th-percentile floor per frequency band + temporal mask smoothing
-    noise_floor = np.percentile(mag, 25, axis=0, keepdims=True)
-    thresh = noise_floor * 1.45
+    # Gentle 15th-percentile floor per frequency band so quiet speakers aren't attenuated
+    noise_floor = np.percentile(mag, 15, axis=0, keepdims=True)
+    thresh = noise_floor * 1.15
     raw_mask = np.clip((mag - thresh) / (mag + 1e-8), 0.0, 1.0)
     sm = np.pad(raw_mask, ((1, 1), (0, 0)), mode="edge")
     smooth_mask = (sm[:-2] + sm[1:-1] + sm[2:]) / 3.0
@@ -361,25 +361,37 @@ async def transcribe_audio(
             lang_confidence = 98.5
 
         else:
-            from faster_whisper.vad import get_speech_timestamps, collect_chunks, VadOptions
+            import numpy as np
             model = get_or_load_whisper_model(model_id, cpu_threads=allocated_cores)
             t_start = time.time()
             audio_array, duration, denoise_ms = preprocess_audio(tmp_path, apply_denoise=denoise)
 
-            # Split speech at natural VAD pauses into <=12s chunks so Tamil BPE tokens never
-            # hit vasista22's ~225-token single-window cutoff on longer/fast recordings
-            vad_opts = VadOptions(
-                threshold=0.35,
-                min_silence_duration_ms=400,
-                max_speech_duration_s=12.0,
-                speech_pad_ms=250,
-            )
-            speech_ts = get_speech_timestamps(audio_array, vad_opts)
-            audio_chunks, _ = collect_chunks(audio_array, speech_ts, max_duration=12.0)
+            # Split continuous audio at quietest RMS energy pauses (9s..13.5s) WITHOUT discarding
+            # softer secondary speakers or background-music dialogue via aggressive VAD clipping.
+            sr = 16000
+            max_samples = int(13.5 * sr)
+            min_samples = int(9.0 * sr)
+            audio_chunks = []
+            pos = 0
+            total_len = len(audio_array)
+            while pos < total_len:
+                if total_len - pos <= max_samples:
+                    audio_chunks.append(audio_array[pos:])
+                    break
+                search_start = pos + min_samples
+                search_end = min(pos + max_samples, total_len)
+                win_len = int(0.05 * sr) # 50ms energy window
+                seg = audio_array[search_start:search_end]
+                n_wins = len(seg) // win_len
+                if n_wins > 0:
+                    rms = np.mean(seg[: n_wins * win_len].reshape(n_wins, win_len) ** 2, axis=1)
+                    cut = search_start + int(np.argmin(rms)) * win_len + win_len // 2
+                else:
+                    cut = search_end
+                audio_chunks.append(audio_array[pos:cut])
+                pos = cut
+
             audio_chunks = [c for c in audio_chunks if len(c) >= 1600]
-            if not audio_chunks and len(audio_array) >= 1600:
-                chunk_samples = 12 * 16000
-                audio_chunks = [audio_array[i : i + chunk_samples] for i in range(0, len(audio_array), chunk_samples)]
 
             texts = []
             total_duration = 0.0
@@ -391,10 +403,11 @@ async def transcribe_audio(
                 segments, info = model.transcribe(
                     chunk_audio,
                     language=language if language != "auto" else None,
-                    beam_size=beam_size,
+                    beam_size=max(beam_size, 2),
                     best_of=1,
                     condition_on_previous_text=False,
-                    log_prob_threshold=-1.5,
+                    log_prob_threshold=-1.8,
+                    no_speech_threshold=0.75,
                     vad_filter=False,
                 )
                 detected_language = getattr(info, "language", detected_language)
