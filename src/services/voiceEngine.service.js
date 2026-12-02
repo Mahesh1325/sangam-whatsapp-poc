@@ -20,7 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
-const EXPECTED_ENGINE_VERSION = '2.6.1';
+const EXPECTED_ENGINE_VERSION = '2.6.3';
 
 let engineProcess = null;
 
@@ -232,7 +232,7 @@ class VoiceEngineService {
     const tStart = Date.now();
     const query = new URLSearchParams({
       language: 'ta',
-      beam_size: '1',
+      beam_size: String(options.beamSize || 3),
       model_id: modelId,
       cpu_cores: options.cpuCores || 4,
       ram_quota_mb: options.ramQuotaMb || 500,
