@@ -379,24 +379,50 @@ class ChatbotService {
       return;
     }
 
-    let summaryText = `📋 *Your Support Tickets (${userTickets.length})*\n\n`;
+    const header = `📋 *Your Support Tickets (${userTickets.length})*\n\n`;
+    const recent = userTickets.slice(0, 5);
+    const blocks = [];
 
-    userTickets.slice(0, 5).forEach((t) => {
+    for (const t of recent) {
       const statusIcon = t.status === 'OPEN' ? '🟢 *OPEN*' : '⚪ *CLOSED*';
-      summaryText += `🎫 *#${t.ticketCode}* • ${statusIcon}\n`;
-      summaryText += `• *Category:* ${t.category}\n`;
-      summaryText += `• *Issue:* ${t.description || t.query}\n`;
-      if (t.status === 'CLOSED' && t.remarks) {
-        summaryText += `• *Admin Remarks:* ${t.remarks}\n`;
-      }
+      const rawIssue = String(t.description || t.query || '').replace(/\s+/g, ' ').trim();
+      const issuePreview = rawIssue.length > 95 ? `${rawIssue.slice(0, 92)}...` : rawIssue;
       const formattedDate = new Date(t.createdAt).toLocaleDateString('en-IN', {
         day: 'numeric',
         month: 'short',
         hour: '2-digit',
         minute: '2-digit',
       });
-      summaryText += `• *Date:* ${formattedDate}\n\n`;
-    });
+
+      let block = `🎫 *#${t.ticketCode}* • ${statusIcon}\n`;
+      block += `• *Category:* ${t.category}\n`;
+      block += `• *Issue:* ${issuePreview || '—'}\n`;
+      if (t.status === 'CLOSED' && t.remarks) {
+        const cleanRemarks = String(t.remarks).replace(/\s+/g, ' ').trim();
+        const remarksPreview = cleanRemarks.length > 80 ? `${cleanRemarks.slice(0, 77)}...` : cleanRemarks;
+        block += `• *Admin Remarks:* ${remarksPreview}\n`;
+      }
+      block += `• *Date:* ${formattedDate}\n\n`;
+      blocks.push(block);
+    }
+
+    // Meta WhatsApp interactive reply body limit is 1024 chars: pack complete ticket blocks cleanly
+    let summaryText = header;
+    let shownCount = 0;
+    for (const block of blocks) {
+      const remainingAfterThis = userTickets.length - (shownCount + 1);
+      const footerReserve = remainingAfterThis > 0 ? 45 : 0;
+      if (summaryText.length + block.length + footerReserve > 1024 && shownCount > 0) {
+        break;
+      }
+      summaryText += block;
+      shownCount += 1;
+    }
+
+    const hiddenCount = userTickets.length - shownCount;
+    if (hiddenCount > 0) {
+      summaryText += `_...and ${hiddenCount} older ticket(s)._`;
+    }
 
     await whatsapp.sendReplyButtons(phone, summaryText.trim(), [
       { id: 'MENU_TICKET', title: 'Raise a Ticket' },
@@ -498,14 +524,15 @@ class ChatbotService {
       name: profileName,
     });
 
-    // 5. Send clean confirmation back to WhatsApp user
+    // 5. Send clean confirmation back to WhatsApp user (keep within 1024-char interactive limit)
+    const msgPreview = transcript.length > 700 ? `${transcript.slice(0, 697)}...` : transcript;
     const replyText = newTicket
       ? `✅ Thank you! Your voice support ticket *#${newTicket.ticketCode}* has been registered.\n\n` +
         `• *Category:* Voice Support\n` +
-        `• *Message:* "${transcript}"\n` +
+        `• *Message:* "${msgPreview}"\n` +
         `• *Status:* 🟢 OPEN\n\n` +
         `Our support team will review your request and update you shortly.`
-      : `Thank you for your voice message ("${transcript}"). Our support team has received it and will respond shortly.`;
+      : `Thank you for your voice message ("${msgPreview}"). Our support team has received it and will respond shortly.`;
 
     const buttons = [
       { id: 'CHECK_MY_TICKETS', title: 'Check My Tickets' },

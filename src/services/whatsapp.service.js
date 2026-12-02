@@ -26,18 +26,27 @@ async function sendWhatsAppMessage(payload) {
 }
 
 /**
+ * Enforce Meta Cloud API body text bounds (Min 1 char, Max maxLen chars).
+ */
+function clampBodyText(text, maxLen = 1024) {
+  const clean = String(text ?? '').trim() || ' ';
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(1, maxLen - 3)).trimEnd()}...`;
+}
+
+/**
  * Send plain text message
  */
 async function sendTextMessage(to, text) {
   return sendWhatsAppMessage({
     to,
     type: 'text',
-    text: { body: text },
+    text: { body: clampBodyText(text, 4096) },
   });
 }
 
 /**
- * Send interactive reply buttons (max 3 buttons, button title max 20 chars)
+ * Send interactive reply buttons (max 3 buttons, button title max 20 chars, body max 1024 chars)
  */
 async function sendReplyButtons(to, bodyText, buttons) {
   return sendWhatsAppMessage({
@@ -45,9 +54,9 @@ async function sendReplyButtons(to, bodyText, buttons) {
     type: 'interactive',
     interactive: {
       type: 'button',
-      body: { text: bodyText },
+      body: { text: clampBodyText(bodyText, 1024) },
       action: {
-        buttons: buttons.map((b) => ({
+        buttons: buttons.slice(0, 3).map((b) => ({
           type: 'reply',
           reply: {
             id: b.id,
@@ -69,7 +78,7 @@ async function sendListMessage(to, headerText, bodyText, footerText, buttonLabel
     interactive: {
       type: 'list',
       header: { type: 'text', text: headerText.slice(0, 60) },
-      body: { text: bodyText },
+      body: { text: clampBodyText(bodyText, 1024) },
       footer: { text: footerText.slice(0, 60) },
       action: {
         button: buttonLabel.slice(0, 20),
