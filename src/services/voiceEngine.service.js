@@ -20,7 +20,7 @@ const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 const ENGINE_URL = 'http://127.0.0.1:5005';
-const EXPECTED_ENGINE_VERSION = '2.6.2';
+const EXPECTED_ENGINE_VERSION = '2.6.1';
 
 let engineProcess = null;
 
@@ -225,13 +225,14 @@ class VoiceEngineService {
     }
 
     const formData = new FormData();
-    const blob = new Blob([audioBuffer], { type: 'audio/wav' });
+    const cleanMime = (options.mimeType || 'audio/wav').split(';')[0].trim() || 'audio/wav';
+    const blob = new Blob([audioBuffer], { type: cleanMime });
     formData.append('file', blob, filename);
 
     const tStart = Date.now();
     const query = new URLSearchParams({
       language: 'ta',
-      beam_size: '2',
+      beam_size: '1',
       model_id: modelId,
       cpu_cores: options.cpuCores || 4,
       ram_quota_mb: options.ramQuotaMb || 500,
@@ -366,6 +367,48 @@ class VoiceEngineService {
       return await this.transcribeGemini(audioBuffer, mimeType, modelId);
     }
     return await this.transcribeWhisper(audioBuffer, filename, modelId, options);
+  }
+
+  /**
+   * Transcribe WhatsApp voice note with both vasista22 and AI4Bharat FP32 sequentially
+   * so admins can compare both transcripts side-by-side on created tickets.
+   */
+  async transcribeDualTicketModels(audioBuffer, mimeType = 'audio/ogg', options = {}) {
+    const cleanMime = (mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase();
+    const extMap = {
+      'audio/ogg': 'ogg',
+      'audio/opus': 'ogg',
+      'video/ogg': 'ogg',
+      'audio/mpeg': 'mp3',
+      'audio/mp3': 'mp3',
+      'audio/mp4': 'm4a',
+      'audio/m4a': 'm4a',
+      'audio/aac': 'aac',
+      'audio/amr': 'amr',
+      'audio/webm': 'webm',
+      'audio/flac': 'flac',
+      'audio/wav': 'wav',
+      'audio/x-wav': 'wav',
+    };
+    const ext = extMap[cleanMime] || 'ogg';
+    const filename = `whatsapp_voice.${ext}`;
+    const reqOpts = { ...options, mimeType: cleanMime };
+
+    let vasista;
+    try {
+      vasista = await this.transcribeWhisper(audioBuffer, filename, 'vasista22/whisper-tamil-small', reqOpts);
+    } catch (err) {
+      vasista = { error: err.message };
+    }
+
+    let indicwav2vec;
+    try {
+      indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil', reqOpts);
+    } catch (err) {
+      indicwav2vec = { error: err.message };
+    }
+
+    return { vasista, indicwav2vec };
   }
 
   /**

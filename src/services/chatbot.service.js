@@ -1,6 +1,6 @@
 const dataStore = require('../stores/dataStore');
 const whatsapp = require('./whatsapp.service');
-const gemini = require('./gemini.service');
+const voiceEngine = require('./voiceEngine.service');
 const env = require('../config/env');
 
 // Anti-Spam & Token Optimization Guards
@@ -403,7 +403,17 @@ class ChatbotService {
     ]);
   }
 
-  // --- Handlers for Voice Notes (Pipeline 1: Multimodal Gemini) ---
+  // --- Handlers for Voice Notes (Dual Self-Hosted ASR: vasista22 + AI4Bharat FP32 -> Ticket) ---
+  formatModelTranscriptBlock(label, res) {
+    if (!res || res.error) {
+      return `[${label}]:\n(Error: ${res?.error || 'Transcription unavailable'})`;
+    }
+    const sec = res.modelLatencyMs ? `${(res.modelLatencyMs / 1000).toFixed(1)}s` : '—';
+    const acc = res.accuracyPercent ? `${res.accuracyPercent}%` : '—';
+    const text = res.transcript?.trim() || '(No speech detected)';
+    return `[${label} (${sec} | ${acc})]:\n${text}`;
+  }
+
   async handleIncomingVoiceNote(phone, message, profileName) {
     const audioObj = message.audio;
     const mediaId = audioObj?.id;
@@ -444,7 +454,7 @@ class ChatbotService {
 
     // Guard 2: Filter Blank / Accidental Short Audio (< ~1.5s / 4KB)
     if (media.buffer.length < MIN_AUDIO_BUFFER_BYTES) {
-      console.warn(`⚠️ [Chatbot] Audio from ${phone} too short/empty (${media.buffer.length} bytes). Skipping LLM call.`);
+      console.warn(`⚠️ [Chatbot] Audio from ${phone} too short/empty (${media.buffer.length} bytes). Skipping ASR.`);
       await whatsapp.sendReplyButtons(
         phone,
         'Your voice note was too short or unclear. Please record your complete message again, or choose an option below:',
@@ -453,23 +463,47 @@ class ChatbotService {
       return;
     }
 
-    // 2. Process audio with Gemini (Transcribe + Detect Intent + English Reply + Buttons)
-    const result = await gemini.processVoiceNote(media.buffer, media.mimeType || mimeType);
+    // 2. Transcribe with both self-hosted models (vasista22 + AI4Bharat IndicWav2Vec FP32)
+    const { vasista, indicwav2vec } = await voiceEngine.transcribeDualTicketModels(
+      media.buffer,
+      media.mimeType || mimeType
+    );
 
-    if (!result) {
+    const vasistaText = !vasista?.error ? vasista?.transcript?.trim() : '';
+    const fp32Text = !indicwav2vec?.error ? indicwav2vec?.transcript?.trim() : '';
+
+    if (!vasistaText && !fp32Text) {
       await whatsapp.sendReplyButtons(
         phone,
-        'Sorry, we encountered an issue processing your voice note. Please choose an option from the menu below:',
+        'Sorry, we encountered an issue transcribing your voice note. Please send it again or use the ticket form below:',
         [
-          { id: 'MENU_MAIN', title: 'Main Menu' },
           { id: 'MENU_TICKET', title: 'Raise Ticket' },
+          { id: 'MENU_MAIN', title: 'Main Menu' },
         ]
       );
       return;
     }
 
-    // 3. Log transcribed user voice message in Live Chat
-    const userVoiceText = `🎤 [Voice Note]: "${result.transcript || 'Voice note'}"`;
+    const dualDescription = [
+      this.formatModelTranscriptBlock('vasista22 Tamil Whisper Small', vasista),
+      this.formatModelTranscriptBlock('AI4Bharat IndicWav2Vec FP32', indicwav2vec),
+    ].join('\n\n');
+
+    // 3. Automatically create ticket containing both model transcripts for real-time comparison
+    let newTicket = null;
+    try {
+      newTicket = await dataStore.createTicket({
+        phone,
+        category: 'Voice Support',
+        description: dualDescription,
+      });
+      console.log(`🎫 [Chatbot] Auto-created dual-ASR ticket #${newTicket.ticketCode} (vasista22 + IndicWav2Vec FP32)`);
+    } catch (err) {
+      console.error('Error auto-creating ticket from voice:', err.message);
+    }
+
+    // 4. Log both transcripts into Live Chat
+    const userVoiceText = `🎤 [Voice Note → Ticket #${newTicket?.ticketCode || 'NEW'}]\n${dualDescription}`;
     await dataStore.addChatMessage({
       phone,
       sender: 'user',
@@ -477,22 +511,21 @@ class ChatbotService {
       name: profileName,
     });
 
-    // 4. Sanitize buttons (Meta enforces max 3 buttons, max 20 chars per title)
-    let buttons = (result.buttons || []).slice(0, 3).map((b) => ({
-      id: b.id || 'MENU_MAIN',
-      title: (b.title || 'Option').slice(0, 20),
-    }));
+    // 5. Send clean confirmation back to WhatsApp user
+    const primaryTranscript = vasistaText || fp32Text;
+    const replyText = newTicket
+      ? `✅ Thank you! Your voice support ticket *#${newTicket.ticketCode}* has been registered.\n\n` +
+        `• *Category:* Voice Support\n` +
+        `• *Message:* "${primaryTranscript}"\n` +
+        `• *Status:* 🟢 OPEN\n\n` +
+        `Our support team will review your request and update you shortly.`
+      : `Thank you for your voice message ("${primaryTranscript}"). Our support team has received it and will respond shortly.`;
 
-    if (buttons.length === 0 || result.intent === 'IRRELEVANT') {
-      buttons = [
-        { id: 'MENU_MAIN', title: 'Main Menu' },
-        { id: 'MENU_TICKET', title: 'Raise Ticket' },
-      ];
-    }
+    const buttons = [
+      { id: 'CHECK_MY_TICKETS', title: 'Check My Tickets' },
+      { id: 'MENU_MAIN', title: 'Main Menu' },
+    ];
 
-    const replyText = result.reply_text || result.reply_tamil || 'Thank you for contacting Sangam Support. Please select an option below:';
-
-    // 5. Send English reply with buttons back to WhatsApp user
     await whatsapp.sendReplyButtons(phone, replyText, buttons);
 
     // 6. Log bot reply to Live Chat
@@ -502,20 +535,6 @@ class ChatbotService {
       text: replyText,
       name: 'Sangam Bot',
     });
-
-    // 7. If the user's intent was to raise a ticket, automatically create ticket in Supabase
-    if (result.intent === 'RAISE_TICKET') {
-      try {
-        const newTicket = await dataStore.createTicket({
-          phone,
-          category: 'Voice Support',
-          description: result.transcript || result.summary || 'Voice support request',
-        });
-        console.log(`🎫 [Chatbot] Auto-created support ticket #${newTicket.ticketCode} from voice note`);
-      } catch (err) {
-        console.error('Error auto-creating ticket from voice:', err.message);
-      }
-    }
   }
 }
 
