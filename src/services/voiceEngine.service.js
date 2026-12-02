@@ -370,10 +370,10 @@ class VoiceEngineService {
   }
 
   /**
-   * Transcribe WhatsApp voice note with both vasista22 and AI4Bharat FP32 sequentially
-   * so admins can compare both transcripts side-by-side on created tickets.
+   * Transcribe WhatsApp voice note using vasista22/whisper-tamil-small.
+   * Maps incoming WhatsApp MIME types to the expected filename extension.
    */
-  async transcribeDualTicketModels(audioBuffer, mimeType = 'audio/ogg', options = {}) {
+  async transcribeWhatsAppVoice(audioBuffer, mimeType = 'audio/ogg', options = {}) {
     const cleanMime = (mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase();
     const extMap = {
       'audio/ogg': 'ogg',
@@ -394,21 +394,11 @@ class VoiceEngineService {
     const filename = `whatsapp_voice.${ext}`;
     const reqOpts = { ...options, mimeType: cleanMime };
 
-    let vasista;
     try {
-      vasista = await this.transcribeWhisper(audioBuffer, filename, 'vasista22/whisper-tamil-small', reqOpts);
+      return await this.transcribeWhisper(audioBuffer, filename, 'vasista22/whisper-tamil-small', reqOpts);
     } catch (err) {
-      vasista = { error: err.message };
+      return { error: err.message };
     }
-
-    let indicwav2vec;
-    try {
-      indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil', reqOpts);
-    } catch (err) {
-      indicwav2vec = { error: err.message };
-    }
-
-    return { vasista, indicwav2vec };
   }
 
   /**

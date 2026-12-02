@@ -3,7 +3,8 @@ const whatsapp = require('./whatsapp.service');
 const voiceEngine = require('./voiceEngine.service');
 const env = require('../config/env');
 
-// Anti-Spam & Token Optimization Guards
+// Anti-Spam & Token Optimization Guards (disabled during testing so voice tickets have no rate cap)
+const VOICE_RATE_LIMIT_ENABLED = false;
 const voiceRateLimits = new Map(); // phone -> [timestamp1, timestamp2, ...]
 const MAX_VOICE_NOTES_PER_WINDOW = 5;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
@@ -403,17 +404,7 @@ class ChatbotService {
     ]);
   }
 
-  // --- Handlers for Voice Notes (Dual Self-Hosted ASR: vasista22 + AI4Bharat FP32 -> Ticket) ---
-  formatModelTranscriptBlock(label, res) {
-    if (!res || res.error) {
-      return `[${label}]:\n(Error: ${res?.error || 'Transcription unavailable'})`;
-    }
-    const sec = res.modelLatencyMs ? `${(res.modelLatencyMs / 1000).toFixed(1)}s` : '—';
-    const acc = res.accuracyPercent ? `${res.accuracyPercent}%` : '—';
-    const text = res.transcript?.trim() || '(No speech detected)';
-    return `[${label} (${sec} | ${acc})]:\n${text}`;
-  }
-
+  // --- Handlers for Voice Notes (Self-Hosted vasista22 Tamil Whisper -> Ticket) ---
   async handleIncomingVoiceNote(phone, message, profileName) {
     const audioObj = message.audio;
     const mediaId = audioObj?.id;
@@ -421,19 +412,21 @@ class ChatbotService {
 
     console.log(`🎙️ [Chatbot] Voice note received from ${phone} (${profileName || 'Unknown'}) | Media ID: ${mediaId} | Mime: ${mimeType}`);
 
-    // Guard 1: Anti-Spam / Rate Limit (Max 5 voice notes per 10 mins per resident)
-    const rateCheck = this.checkVoiceRateLimit(phone);
-    if (!rateCheck.allowed) {
-      console.warn(`⏳ [Chatbot] Rate limit exceeded for ${phone}. Max ${MAX_VOICE_NOTES_PER_WINDOW} notes per 10m.`);
-      await whatsapp.sendReplyButtons(
-        phone,
-        `You have sent multiple voice messages in a short time. Please wait ${rateCheck.waitMinutes} minute(s) before sending another voice note, or tap an option below:`,
-        [
-          { id: 'MENU_MAIN', title: 'Main Menu' },
-          { id: 'MENU_TICKET', title: 'Raise Ticket' },
-        ]
-      );
-      return;
+    // Guard 1: Anti-Spam / Rate Limit (bypassed while VOICE_RATE_LIMIT_ENABLED is false for testing)
+    if (VOICE_RATE_LIMIT_ENABLED) {
+      const rateCheck = this.checkVoiceRateLimit(phone);
+      if (!rateCheck.allowed) {
+        console.warn(`⏳ [Chatbot] Rate limit exceeded for ${phone}. Max ${MAX_VOICE_NOTES_PER_WINDOW} notes per 10m.`);
+        await whatsapp.sendReplyButtons(
+          phone,
+          `You have sent multiple voice messages in a short time. Please wait ${rateCheck.waitMinutes} minute(s) before sending another voice note, or tap an option below:`,
+          [
+            { id: 'MENU_MAIN', title: 'Main Menu' },
+            { id: 'MENU_TICKET', title: 'Raise Ticket' },
+          ]
+        );
+        return;
+      }
     }
 
     if (!mediaId) {
@@ -463,16 +456,15 @@ class ChatbotService {
       return;
     }
 
-    // 2. Transcribe with both self-hosted models (vasista22 + AI4Bharat IndicWav2Vec FP32)
-    const { vasista, indicwav2vec } = await voiceEngine.transcribeDualTicketModels(
+    // 2. Transcribe using self-hosted vasista22/whisper-tamil-small
+    const result = await voiceEngine.transcribeWhatsAppVoice(
       media.buffer,
       media.mimeType || mimeType
     );
 
-    const vasistaText = !vasista?.error ? vasista?.transcript?.trim() : '';
-    const fp32Text = !indicwav2vec?.error ? indicwav2vec?.transcript?.trim() : '';
+    const transcript = !result?.error ? result?.transcript?.trim() : '';
 
-    if (!vasistaText && !fp32Text) {
+    if (!transcript) {
       await whatsapp.sendReplyButtons(
         phone,
         'Sorry, we encountered an issue transcribing your voice note. Please send it again or use the ticket form below:',
@@ -484,26 +476,21 @@ class ChatbotService {
       return;
     }
 
-    const dualDescription = [
-      this.formatModelTranscriptBlock('vasista22 Tamil Whisper Small', vasista),
-      this.formatModelTranscriptBlock('AI4Bharat IndicWav2Vec FP32', indicwav2vec),
-    ].join('\n\n');
-
-    // 3. Automatically create ticket containing both model transcripts for real-time comparison
+    // 3. Automatically create ticket storing only the transcribed message (no model name)
     let newTicket = null;
     try {
       newTicket = await dataStore.createTicket({
         phone,
         category: 'Voice Support',
-        description: dualDescription,
+        description: transcript,
       });
-      console.log(`🎫 [Chatbot] Auto-created dual-ASR ticket #${newTicket.ticketCode} (vasista22 + IndicWav2Vec FP32)`);
+      console.log(`🎫 [Chatbot] Auto-created voice ticket #${newTicket.ticketCode}`);
     } catch (err) {
       console.error('Error auto-creating ticket from voice:', err.message);
     }
 
-    // 4. Log both transcripts into Live Chat
-    const userVoiceText = `🎤 [Voice Note → Ticket #${newTicket?.ticketCode || 'NEW'}]\n${dualDescription}`;
+    // 4. Log transcribed message into Live Chat
+    const userVoiceText = `🎤 [Voice Note → Ticket #${newTicket?.ticketCode || 'NEW'}]\n${transcript}`;
     await dataStore.addChatMessage({
       phone,
       sender: 'user',
@@ -512,14 +499,13 @@ class ChatbotService {
     });
 
     // 5. Send clean confirmation back to WhatsApp user
-    const primaryTranscript = vasistaText || fp32Text;
     const replyText = newTicket
       ? `✅ Thank you! Your voice support ticket *#${newTicket.ticketCode}* has been registered.\n\n` +
         `• *Category:* Voice Support\n` +
-        `• *Message:* "${primaryTranscript}"\n` +
+        `• *Message:* "${transcript}"\n` +
         `• *Status:* 🟢 OPEN\n\n` +
         `Our support team will review your request and update you shortly.`
-      : `Thank you for your voice message ("${primaryTranscript}"). Our support team has received it and will respond shortly.`;
+      : `Thank you for your voice message ("${transcript}"). Our support team has received it and will respond shortly.`;
 
     const buttons = [
       { id: 'CHECK_MY_TICKETS', title: 'Check My Tickets' },

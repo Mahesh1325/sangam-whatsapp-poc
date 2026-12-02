@@ -53,21 +53,21 @@ async function testFullVoicePipeline() {
     const createdTicket = afterTickets.find((t) => !beforeCodes.has(t.ticketCode || t.ticket_code || t.id)) || afterTickets[0];
 
     if (!createdTicket || afterTickets.length <= beforeTickets.length) {
-      throw new Error('Expected a new dual-model ticket to be created for 919876543210.');
+      throw new Error('Expected a new voice ticket to be created for 919876543210.');
     }
 
-    const desc = createdTicket.description || '';
-    if (!desc.includes('[vasista22 Tamil Whisper Small') || !desc.includes('[AI4Bharat IndicWav2Vec FP32')) {
-      throw new Error(`Created ticket description missing dual-model blocks:\n${desc}`);
+    const desc = (createdTicket.description || '').trim();
+    if (!desc || desc.includes('[vasista22') || desc.includes('[AI4Bharat IndicWav2Vec')) {
+      throw new Error(`Expected plain transcript message only (no model name headers), got:\n${desc}`);
     }
 
     console.log('\n✅ Voice Note Pipeline Execution Finished Successfully!');
     console.log(`🎫 Created Ticket: ${createdTicket.ticketCode || createdTicket.ticket_code} (${createdTicket.category})`);
-    console.log('📝 Dual-Model Ticket Description:\n' + desc);
+    console.log('📝 Ticket Description (Message Only):\n' + desc);
     console.log('📊 Verified Steps:');
     console.log('   1. Downloaded media buffer.');
-    console.log('   2. Sequentially transcribed with vasista22 Tamil Whisper Small & AI4Bharat IndicWav2Vec FP32.');
-    console.log('   3. Created ticket with both transcripts stored.');
+    console.log('   2. Transcribed with vasista22 Tamil Whisper Small only.');
+    console.log('   3. Created ticket with clean message text only (no model name).');
     console.log('   4. Sent Tamil confirmation reply + WhatsApp buttons and recorded chat log.');
   } catch (err) {
     console.error('❌ Pipeline test failed:', err);
