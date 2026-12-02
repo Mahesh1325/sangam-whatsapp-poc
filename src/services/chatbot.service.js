@@ -340,7 +340,7 @@ class ChatbotService {
   }
 
   async handleTicketDescriptionReceived(phone, session, description) {
-    const newTicket = dataStore.createTicket({
+    const newTicket = await dataStore.createTicket({
       phone,
       category: session.category || 'General',
       description,
@@ -365,7 +365,7 @@ class ChatbotService {
 
   // --- Handlers for Check My Tickets Flow ---
   async handleCheckMyTickets(phone) {
-    const userTickets = dataStore.getMemberTickets(phone);
+    const userTickets = await dataStore.getMemberTickets(phone);
 
     if (userTickets.length === 0) {
       await whatsapp.sendReplyButtons(

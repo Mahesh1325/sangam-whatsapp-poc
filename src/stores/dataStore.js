@@ -114,14 +114,40 @@ module.exports = {
     return `TKT-${flowTicketCounter}`;
   },
 
-  async createTicket({ phone, category, description, ticketCode }) {
-    let code = ticketCode;
-    if (!code) {
-      ticketCounter += 1;
-      code = `TKT-${ticketCounter}`;
+  async getNextTicketNumber() {
+    let maxNum = ticketCounter;
+
+    for (const t of memTickets) {
+      const m = String(t.ticketCode || '').match(/^TKT-(\d+)$/i);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
     }
 
-    const newTicket = {
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('tickets')
+          .select('ticket_code')
+          .ilike('ticket_code', 'TKT-%')
+          .order('id', { ascending: false })
+          .limit(200);
+
+        if (!error && Array.isArray(data)) {
+          for (const row of data) {
+            const m = String(row.ticket_code || '').match(/^TKT-(\d+)$/i);
+            if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+          }
+        }
+      } catch (err) {
+        console.error('Supabase getNextTicketNumber error:', err.message);
+      }
+    }
+
+    ticketCounter = maxNum + 1;
+    return ticketCounter;
+  },
+
+  async createTicket({ phone, category, description, ticketCode }) {
+    const buildTicket = (code) => ({
       ticketCode: code,
       phone: phone || 'WhatsApp User',
       category: category || 'General',
@@ -131,9 +157,18 @@ module.exports = {
       remarks: null,
       createdAt: new Date().toISOString(),
       closedAt: null,
-    };
+    });
 
-    if (supabase) {
+    const maxAttempts = ticketCode ? 1 : 4;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const code = ticketCode || `TKT-${await this.getNextTicketNumber()}`;
+      const newTicket = buildTicket(code);
+
+      if (!supabase) {
+        memTickets.push(newTicket);
+        return newTicket;
+      }
+
       try {
         const { data, error } = await supabase
           .from('tickets')
@@ -147,7 +182,6 @@ module.exports = {
           .select()
           .single();
 
-        if (error) console.error('Supabase createTicket error:', error.message);
         if (data) {
           return {
             ticketCode: data.ticket_code,
@@ -161,14 +195,26 @@ module.exports = {
             closedAt: data.closed_at,
           };
         }
+
+        if (error) {
+          console.error('Supabase createTicket error:', error.message);
+          // Retry with next ticket number on unique violation unless caller fixed ticketCode
+          if (!ticketCode && error.code === '23505' && attempt < maxAttempts - 1) {
+            continue;
+          }
+        }
       } catch (err) {
         console.error('Supabase createTicket error:', err.message);
       }
+
+      // Fallback to memory only when Supabase is unreachable or non-retryable
+      memTickets.push(newTicket);
+      return newTicket;
     }
 
-    // Fallback to memory
-    memTickets.push(newTicket);
-    return newTicket;
+    const fallbackTicket = buildTicket(`TKT-${Date.now().toString().slice(-6)}`);
+    memTickets.push(fallbackTicket);
+    return fallbackTicket;
   },
 
   async findTicket(codeOrId) {
