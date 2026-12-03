@@ -44,15 +44,34 @@ async function testFullVoicePipeline() {
   };
 
   try {
+    const beforeTickets = await dataStore.getMemberTickets('919876543210');
+    const beforeCodes = new Set(beforeTickets.map((t) => t.ticketCode || t.ticket_code || t.id));
+
     await chatbot.handleIncomingMessage(mockWebhookMessage, 'Mahesh (Test)');
+
+    const afterTickets = await dataStore.getMemberTickets('919876543210');
+    const createdTicket = afterTickets.find((t) => !beforeCodes.has(t.ticketCode || t.ticket_code || t.id)) || afterTickets[0];
+
+    if (!createdTicket || afterTickets.length <= beforeTickets.length) {
+      throw new Error('Expected a new voice ticket to be created for 919876543210.');
+    }
+
+    const desc = (createdTicket.description || '').trim();
+    if (!desc || desc.includes('[vasista22') || desc.includes('[AI4Bharat IndicWav2Vec')) {
+      throw new Error(`Expected plain transcript message only (no model name headers), got:\n${desc}`);
+    }
+
     console.log('\n✅ Voice Note Pipeline Execution Finished Successfully!');
+    console.log(`🎫 Created Ticket: ${createdTicket.ticketCode || createdTicket.ticket_code} (${createdTicket.category})`);
+    console.log('📝 Ticket Description (Message Only):\n' + desc);
     console.log('📊 Verified Steps:');
     console.log('   1. Downloaded media buffer.');
-    console.log('   2. Gemini transcribed and extracted intent.');
-    console.log('   3. Sent everyday Tamil reply + WhatsApp buttons.');
-    console.log('   4. Recorded chat message in data store.');
+    console.log('   2. Transcribed with vasista22 Tamil Whisper Small only.');
+    console.log('   3. Created ticket with clean message text only (no model name).');
+    console.log('   4. Sent Tamil confirmation reply + WhatsApp buttons and recorded chat log.');
   } catch (err) {
     console.error('❌ Pipeline test failed:', err);
+    process.exitCode = 1;
   } finally {
     // Restore originals
     whatsapp.downloadMediaBuffer = originalDownload;

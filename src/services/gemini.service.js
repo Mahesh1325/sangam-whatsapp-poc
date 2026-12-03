@@ -54,6 +54,7 @@ Return strict JSON only matching this schema:
 {
   "transcript": "...",
   "language_detected": "...",
+  "accuracy_confidence_percent": 95.5,
   "intent": "INFO_MEMBERSHIP | INFO_EVENTS | INFO_OFFICE | UPDATE_DETAILS | RAISE_TICKET | CHECK_TICKETS | GENERAL_GREETING | IRRELEVANT",
   "summary": "1 sentence brief in English",
   "reply_text": "...",
@@ -63,13 +64,21 @@ Return strict JSON only matching this schema:
 }
 `;
 
+// Candidate models in preference order (flash-lite models are lightning fast and avoid 503 capacity errors)
+const MODEL_CANDIDATES = [
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+];
+
 /**
- * Process audio buffer using Gemini 3.5 Flash Multimodal
+ * Process audio buffer using Gemini Multimodal
  * @param {Buffer} audioBuffer - Binary audio buffer (WAV, OGG, etc.)
  * @param {string} mimeType - e.g. "audio/ogg; codecs=opus" or "audio/wav"
+ * @param {string} preferredModel - Optional specific model ID
  * @returns {Promise<Object|null>} - Parsed JSON result or null on failure
  */
-async function processVoiceNote(audioBuffer, mimeType = 'audio/ogg') {
+async function processVoiceNote(audioBuffer, mimeType = 'audio/ogg', preferredModel = null) {
   const ai = getAIClient();
   if (!ai) {
     console.error('❌ [GeminiService] AI client unavailable (missing GEMINI_API_KEY)');
@@ -80,47 +89,60 @@ async function processVoiceNote(audioBuffer, mimeType = 'audio/ogg') {
   const cleanMimeType = mimeType.split(';')[0].trim() || 'audio/ogg';
   const base64Audio = audioBuffer.toString('base64');
 
-  try {
-    console.log(`🤖 [GeminiService] Processing voice note with model gemini-3.5-flash (${cleanMimeType}, ${audioBuffer.length} bytes)...`);
-    
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              inlineData: {
-                data: base64Audio,
-                mimeType: cleanMimeType,
-              },
-            },
-            {
-              text: 'Listen to this voice message from a Sangam community member, transcribe it, and provide the structured response according to your system instructions.',
-            },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-      },
-    });
+  const modelsToTry = preferredModel && preferredModel.startsWith('gemini')
+    ? [preferredModel, ...MODEL_CANDIDATES.filter((m) => m !== preferredModel)]
+    : MODEL_CANDIDATES;
 
-    const parsed = JSON.parse(response.text);
-    console.log('✅ [GeminiService] Voice note analysis complete:', {
-      intent: parsed.intent,
-      lang: parsed.language_detected,
-      transcript: parsed.transcript?.slice(0, 60),
-    });
-    return parsed;
-  } catch (err) {
-    console.error('❌ [GeminiService] Error generating content:', err.message || err);
-    return null;
+  for (const modelName of modelsToTry) {
+    try {
+      console.log(`🤖 [GeminiService] Trying voice analysis with model '${modelName}' (${cleanMimeType}, ${audioBuffer.length} bytes)...`);
+
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                inlineData: {
+                  data: base64Audio,
+                  mimeType: cleanMimeType,
+                },
+              },
+              {
+                text: 'Listen to this voice message from a Sangam community member, transcribe it, and provide the structured response according to your system instructions.',
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+        },
+      });
+
+      const parsed = JSON.parse(response.text);
+      console.log(`✅ [GeminiService] Voice analysis succeeded with '${modelName}':`, {
+        intent: parsed.intent,
+        lang: parsed.language_detected,
+        transcript: parsed.transcript?.slice(0, 60),
+      });
+
+      return {
+        ...parsed,
+        model_used: modelName,
+      };
+    } catch (err) {
+      console.warn(`⚠️ [GeminiService] Model '${modelName}' failed: ${err.message || err}. Trying next fallback...`);
+    }
   }
+
+  console.error('❌ [GeminiService] All Gemini models failed to process audio.');
+  return null;
 }
 
 module.exports = {
   processVoiceNote,
   SYSTEM_INSTRUCTION,
+  MODEL_CANDIDATES,
 };

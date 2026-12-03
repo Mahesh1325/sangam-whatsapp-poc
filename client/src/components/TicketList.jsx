@@ -1,6 +1,36 @@
 import React from 'react';
 import { Search, CheckCircle } from 'lucide-react';
 
+/**
+ * Parses dual-model voice ticket descriptions into structured model blocks.
+ * Returns null for regular text tickets so the caller can render plain text.
+ */
+function parseDualVoiceDescription(text) {
+  if (!text || typeof text !== 'string') return null;
+  if (!text.includes('[vasista22') && !text.includes('[AI4Bharat IndicWav2Vec')) {
+    return null;
+  }
+
+  const blockRegex = /\[(vasista22[^\]]*|AI4Bharat IndicWav2Vec[^\]]*)\]:\s*\n?([\s\S]*?)(?=\n\n\[(?:vasista22|AI4Bharat IndicWav2Vec)|$)/g;
+  const blocks = [];
+  let match;
+  while ((match = blockRegex.exec(text)) !== null) {
+    const header = match[1].trim();
+    const isVasista = header.startsWith('vasista22');
+    const metaMatch = header.match(/\(([^)]+)\)$/);
+    blocks.push({
+      model: isVasista ? 'vasista22 Whisper Small' : 'AI4Bharat IndicWav2Vec FP32',
+      accent: isVasista ? '#4F46E5' : '#0284C7',
+      bg: isVasista ? 'rgba(79, 70, 229, 0.06)' : 'rgba(2, 132, 199, 0.06)',
+      border: isVasista ? 'rgba(79, 70, 229, 0.25)' : 'rgba(2, 132, 199, 0.25)',
+      meta: metaMatch ? metaMatch[1] : null,
+      transcript: match[2].trim(),
+    });
+  }
+
+  return blocks.length > 0 ? blocks : null;
+}
+
 export default function TicketList({
   tickets,
   filter,
@@ -114,8 +144,41 @@ export default function TicketList({
                       {t.category || 'General'}
                     </span>
                   </td>
-                  <td style={{ padding: '14px 20px', maxWidth: '320px', color: 'var(--text-primary)', lineHeight: '1.4' }}>
-                    {t.description || t.query}
+                  <td style={{ padding: '14px 20px', maxWidth: '420px', minWidth: '280px', color: 'var(--text-primary)', lineHeight: '1.4' }}>
+                    {(() => {
+                      const rawText = t.description || t.query;
+                      const dualBlocks = parseDualVoiceDescription(rawText);
+                      if (!dualBlocks) return rawText;
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {dualBlocks.map((block, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                background: block.bg,
+                                border: `1px solid ${block.border}`,
+                                borderRadius: '8px',
+                                padding: '8px 10px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                                <span style={{ fontSize: '11px', fontWeight: '700', color: block.accent }}>
+                                  {block.model}
+                                </span>
+                                {block.meta && (
+                                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                    {block.meta}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '12.5px', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
+                                {block.transcript}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td style={{ padding: '14px 20px' }}>
                     <span style={{

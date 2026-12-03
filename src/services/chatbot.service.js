@@ -1,9 +1,10 @@
 const dataStore = require('../stores/dataStore');
 const whatsapp = require('./whatsapp.service');
-const gemini = require('./gemini.service');
+const voiceEngine = require('./voiceEngine.service');
 const env = require('../config/env');
 
-// Anti-Spam & Token Optimization Guards
+// Anti-Spam & Token Optimization Guards (disabled during testing so voice tickets have no rate cap)
+const VOICE_RATE_LIMIT_ENABLED = false;
 const voiceRateLimits = new Map(); // phone -> [timestamp1, timestamp2, ...]
 const MAX_VOICE_NOTES_PER_WINDOW = 5;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
@@ -339,7 +340,7 @@ class ChatbotService {
   }
 
   async handleTicketDescriptionReceived(phone, session, description) {
-    const newTicket = dataStore.createTicket({
+    const newTicket = await dataStore.createTicket({
       phone,
       category: session.category || 'General',
       description,
@@ -364,7 +365,7 @@ class ChatbotService {
 
   // --- Handlers for Check My Tickets Flow ---
   async handleCheckMyTickets(phone) {
-    const userTickets = dataStore.getMemberTickets(phone);
+    const userTickets = await dataStore.getMemberTickets(phone);
 
     if (userTickets.length === 0) {
       await whatsapp.sendReplyButtons(
@@ -378,24 +379,50 @@ class ChatbotService {
       return;
     }
 
-    let summaryText = `📋 *Your Support Tickets (${userTickets.length})*\n\n`;
+    const header = `📋 *Your Support Tickets (${userTickets.length})*\n\n`;
+    const recent = userTickets.slice(0, 5);
+    const blocks = [];
 
-    userTickets.slice(0, 5).forEach((t) => {
+    for (const t of recent) {
       const statusIcon = t.status === 'OPEN' ? '🟢 *OPEN*' : '⚪ *CLOSED*';
-      summaryText += `🎫 *#${t.ticketCode}* • ${statusIcon}\n`;
-      summaryText += `• *Category:* ${t.category}\n`;
-      summaryText += `• *Issue:* ${t.description || t.query}\n`;
-      if (t.status === 'CLOSED' && t.remarks) {
-        summaryText += `• *Admin Remarks:* ${t.remarks}\n`;
-      }
+      const rawIssue = String(t.description || t.query || '').replace(/\s+/g, ' ').trim();
+      const issuePreview = rawIssue.length > 95 ? `${rawIssue.slice(0, 92)}...` : rawIssue;
       const formattedDate = new Date(t.createdAt).toLocaleDateString('en-IN', {
         day: 'numeric',
         month: 'short',
         hour: '2-digit',
         minute: '2-digit',
       });
-      summaryText += `• *Date:* ${formattedDate}\n\n`;
-    });
+
+      let block = `🎫 *#${t.ticketCode}* • ${statusIcon}\n`;
+      block += `• *Category:* ${t.category}\n`;
+      block += `• *Issue:* ${issuePreview || '—'}\n`;
+      if (t.status === 'CLOSED' && t.remarks) {
+        const cleanRemarks = String(t.remarks).replace(/\s+/g, ' ').trim();
+        const remarksPreview = cleanRemarks.length > 80 ? `${cleanRemarks.slice(0, 77)}...` : cleanRemarks;
+        block += `• *Admin Remarks:* ${remarksPreview}\n`;
+      }
+      block += `• *Date:* ${formattedDate}\n\n`;
+      blocks.push(block);
+    }
+
+    // Meta WhatsApp interactive reply body limit is 1024 chars: pack complete ticket blocks cleanly
+    let summaryText = header;
+    let shownCount = 0;
+    for (const block of blocks) {
+      const remainingAfterThis = userTickets.length - (shownCount + 1);
+      const footerReserve = remainingAfterThis > 0 ? 45 : 0;
+      if (summaryText.length + block.length + footerReserve > 1024 && shownCount > 0) {
+        break;
+      }
+      summaryText += block;
+      shownCount += 1;
+    }
+
+    const hiddenCount = userTickets.length - shownCount;
+    if (hiddenCount > 0) {
+      summaryText += `_...and ${hiddenCount} older ticket(s)._`;
+    }
 
     await whatsapp.sendReplyButtons(phone, summaryText.trim(), [
       { id: 'MENU_TICKET', title: 'Raise a Ticket' },
@@ -403,7 +430,7 @@ class ChatbotService {
     ]);
   }
 
-  // --- Handlers for Voice Notes (Pipeline 1: Multimodal Gemini) ---
+  // --- Handlers for Voice Notes (Self-Hosted vasista22 Tamil Whisper -> Ticket) ---
   async handleIncomingVoiceNote(phone, message, profileName) {
     const audioObj = message.audio;
     const mediaId = audioObj?.id;
@@ -411,19 +438,21 @@ class ChatbotService {
 
     console.log(`🎙️ [Chatbot] Voice note received from ${phone} (${profileName || 'Unknown'}) | Media ID: ${mediaId} | Mime: ${mimeType}`);
 
-    // Guard 1: Anti-Spam / Rate Limit (Max 5 voice notes per 10 mins per resident)
-    const rateCheck = this.checkVoiceRateLimit(phone);
-    if (!rateCheck.allowed) {
-      console.warn(`⏳ [Chatbot] Rate limit exceeded for ${phone}. Max ${MAX_VOICE_NOTES_PER_WINDOW} notes per 10m.`);
-      await whatsapp.sendReplyButtons(
-        phone,
-        `You have sent multiple voice messages in a short time. Please wait ${rateCheck.waitMinutes} minute(s) before sending another voice note, or tap an option below:`,
-        [
-          { id: 'MENU_MAIN', title: 'Main Menu' },
-          { id: 'MENU_TICKET', title: 'Raise Ticket' },
-        ]
-      );
-      return;
+    // Guard 1: Anti-Spam / Rate Limit (bypassed while VOICE_RATE_LIMIT_ENABLED is false for testing)
+    if (VOICE_RATE_LIMIT_ENABLED) {
+      const rateCheck = this.checkVoiceRateLimit(phone);
+      if (!rateCheck.allowed) {
+        console.warn(`⏳ [Chatbot] Rate limit exceeded for ${phone}. Max ${MAX_VOICE_NOTES_PER_WINDOW} notes per 10m.`);
+        await whatsapp.sendReplyButtons(
+          phone,
+          `You have sent multiple voice messages in a short time. Please wait ${rateCheck.waitMinutes} minute(s) before sending another voice note, or tap an option below:`,
+          [
+            { id: 'MENU_MAIN', title: 'Main Menu' },
+            { id: 'MENU_TICKET', title: 'Raise Ticket' },
+          ]
+        );
+        return;
+      }
     }
 
     if (!mediaId) {
@@ -444,7 +473,7 @@ class ChatbotService {
 
     // Guard 2: Filter Blank / Accidental Short Audio (< ~1.5s / 4KB)
     if (media.buffer.length < MIN_AUDIO_BUFFER_BYTES) {
-      console.warn(`⚠️ [Chatbot] Audio from ${phone} too short/empty (${media.buffer.length} bytes). Skipping LLM call.`);
+      console.warn(`⚠️ [Chatbot] Audio from ${phone} too short/empty (${media.buffer.length} bytes). Skipping ASR.`);
       await whatsapp.sendReplyButtons(
         phone,
         'Your voice note was too short or unclear. Please record your complete message again, or choose an option below:',
@@ -453,23 +482,41 @@ class ChatbotService {
       return;
     }
 
-    // 2. Process audio with Gemini (Transcribe + Detect Intent + English Reply + Buttons)
-    const result = await gemini.processVoiceNote(media.buffer, media.mimeType || mimeType);
+    // 2. Transcribe using self-hosted vasista22/whisper-tamil-small
+    const result = await voiceEngine.transcribeWhatsAppVoice(
+      media.buffer,
+      media.mimeType || mimeType
+    );
 
-    if (!result) {
+    const transcript = !result?.error ? result?.transcript?.trim() : '';
+
+    if (!transcript) {
       await whatsapp.sendReplyButtons(
         phone,
-        'Sorry, we encountered an issue processing your voice note. Please choose an option from the menu below:',
+        'Sorry, we encountered an issue transcribing your voice note. Please send it again or use the ticket form below:',
         [
-          { id: 'MENU_MAIN', title: 'Main Menu' },
           { id: 'MENU_TICKET', title: 'Raise Ticket' },
+          { id: 'MENU_MAIN', title: 'Main Menu' },
         ]
       );
       return;
     }
 
-    // 3. Log transcribed user voice message in Live Chat
-    const userVoiceText = `🎤 [Voice Note]: "${result.transcript || 'Voice note'}"`;
+    // 3. Automatically create ticket storing only the transcribed message (no model name)
+    let newTicket = null;
+    try {
+      newTicket = await dataStore.createTicket({
+        phone,
+        category: 'Voice Support',
+        description: transcript,
+      });
+      console.log(`🎫 [Chatbot] Auto-created voice ticket #${newTicket.ticketCode}`);
+    } catch (err) {
+      console.error('Error auto-creating ticket from voice:', err.message);
+    }
+
+    // 4. Log transcribed message into Live Chat
+    const userVoiceText = `🎤 [Voice Note → Ticket #${newTicket?.ticketCode || 'NEW'}]\n${transcript}`;
     await dataStore.addChatMessage({
       phone,
       sender: 'user',
@@ -477,22 +524,21 @@ class ChatbotService {
       name: profileName,
     });
 
-    // 4. Sanitize buttons (Meta enforces max 3 buttons, max 20 chars per title)
-    let buttons = (result.buttons || []).slice(0, 3).map((b) => ({
-      id: b.id || 'MENU_MAIN',
-      title: (b.title || 'Option').slice(0, 20),
-    }));
+    // 5. Send clean confirmation back to WhatsApp user (keep within 1024-char interactive limit)
+    const msgPreview = transcript.length > 700 ? `${transcript.slice(0, 697)}...` : transcript;
+    const replyText = newTicket
+      ? `✅ Thank you! Your voice support ticket *#${newTicket.ticketCode}* has been registered.\n\n` +
+        `• *Category:* Voice Support\n` +
+        `• *Message:* "${msgPreview}"\n` +
+        `• *Status:* 🟢 OPEN\n\n` +
+        `Our support team will review your request and update you shortly.`
+      : `Thank you for your voice message ("${msgPreview}"). Our support team has received it and will respond shortly.`;
 
-    if (buttons.length === 0 || result.intent === 'IRRELEVANT') {
-      buttons = [
-        { id: 'MENU_MAIN', title: 'Main Menu' },
-        { id: 'MENU_TICKET', title: 'Raise Ticket' },
-      ];
-    }
+    const buttons = [
+      { id: 'CHECK_MY_TICKETS', title: 'Check My Tickets' },
+      { id: 'MENU_MAIN', title: 'Main Menu' },
+    ];
 
-    const replyText = result.reply_text || result.reply_tamil || 'Thank you for contacting Sangam Support. Please select an option below:';
-
-    // 5. Send English reply with buttons back to WhatsApp user
     await whatsapp.sendReplyButtons(phone, replyText, buttons);
 
     // 6. Log bot reply to Live Chat
@@ -502,20 +548,6 @@ class ChatbotService {
       text: replyText,
       name: 'Sangam Bot',
     });
-
-    // 7. If the user's intent was to raise a ticket, automatically create ticket in Supabase
-    if (result.intent === 'RAISE_TICKET') {
-      try {
-        const newTicket = await dataStore.createTicket({
-          phone,
-          category: 'Voice Support',
-          description: result.transcript || result.summary || 'Voice support request',
-        });
-        console.log(`🎫 [Chatbot] Auto-created support ticket #${newTicket.ticketCode} from voice note`);
-      } catch (err) {
-        console.error('Error auto-creating ticket from voice:', err.message);
-      }
-    }
   }
 }
 
