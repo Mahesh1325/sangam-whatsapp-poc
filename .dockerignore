@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.venv
+voice-engine
+node_modules
+tests
+scripts
+__pycache__
+*.pyc
+*.pyo
+*.log
+.pytest_cache
+models/wav2vec2*
+models/dolphin*
+models/whisper-tiny*
+models/whisper-base*

@@ -1,0 +1,29 @@
+services:
+  tamil-asr:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sangam-tamil-asr
+    restart: unless-stopped
+    ports:
+      # Bind only to host loopback or private interface in production
+      - "127.0.0.1:5005:5005"
+    env_file:
+      - .env
+    volumes:
+      # Mount pre-downloaded whisper-ta-small folder if not baked into the image
+      - ./models/whisper-ta-small:/app/models/whisper-ta-small:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 2G
+        reservations:
+          cpus: "2.0"
+          memory: 1G
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5005/ready').read()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3

@@ -1,9 +1,21 @@
-node_modules/
-.env
-ngrok.yml
-*.log
-.venv/
-voice-engine/.venv/
-voice-engine/models/
+# Python & virtual environments
 __pycache__/
-*.pyc
+*.py[cod]
+*.pyo
+.venv/
+.pytest_cache/
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local dev artifacts / caches
+voice-engine/
+node_modules/
+ngrok.yml
+
+# Model binaries (>100MB model.bin should be fetched in CI or mounted, not committed to plain git)
+models/*
+!models/.gitkeep
