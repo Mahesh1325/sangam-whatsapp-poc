@@ -2,6 +2,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const gemini = require('./gemini.service');
+const env = require('../config/env');
 
 // Ensure local requests to 127.0.0.1 never route through sandbox/system HTTP proxy
 if (process.env.NO_PROXY) {
@@ -19,27 +20,53 @@ const PYTHON_EXE = fs.existsSync(WIN_PYTHONW) ? WIN_PYTHONW : (fs.existsSync(WIN
 const ENGINE_SCRIPT = path.resolve(__dirname, '../../voice-engine/engine.py');
 const ENGINE_LOG = path.resolve(__dirname, '../../voice-engine/engine.log');
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
-const ENGINE_URL = 'http://127.0.0.1:5005';
+const LOCAL_ENGINE_URL = 'http://127.0.0.1:5005';
 const EXPECTED_ENGINE_VERSION = '2.6.3';
 
 let engineProcess = null;
 
 class VoiceEngineService {
+  isRemoteEngine() {
+    return Boolean(env.VOICE_ENGINE_URL);
+  }
+
+  getEngineBaseUrl() {
+    return env.VOICE_ENGINE_URL || LOCAL_ENGINE_URL;
+  }
+
+  getAuthHeaders() {
+    return env.VOICE_ENGINE_API_KEY ? { 'X-API-Key': env.VOICE_ENGINE_API_KEY } : {};
+  }
+
   /**
-   * Check if Python FastAPI Whisper engine is responding on port 5005
+   * Check if Python FastAPI Whisper engine (remote or local) is responding
    */
   async getStatus() {
+    const baseUrl = this.getEngineBaseUrl();
     try {
-      const res = await fetch(`${ENGINE_URL}/health`, { signal: AbortSignal.timeout(2000) });
+      const res = await fetch(`${baseUrl}/health`, {
+        headers: this.getAuthHeaders(),
+        signal: AbortSignal.timeout(4000),
+      });
       if (res.ok) {
         const data = await res.json();
-        return { isRunning: true, ...data };
+        const loadedModels = Array.isArray(data.loaded_models)
+          ? data.loaded_models
+          : (data.is_loaded && data.model_id ? [data.model_id] : []);
+        return {
+          isRunning: true,
+          isRemote: this.isRemoteEngine(),
+          engine_version: data.engine_version || data.version,
+          loaded_models: loadedModels,
+          ...data,
+        };
       }
     } catch {
       // not running or unreachable
     }
     return {
       isRunning: false,
+      isRemote: this.isRemoteEngine(),
       status: 'offline',
       loaded_models: [],
       memory_mb: 0,
@@ -49,10 +76,17 @@ class VoiceEngineService {
   }
 
   /**
-   * Start the Python engine microservice if not running
+   * Start local Python engine microservice, or verify remote ASR server health
    */
   async startEngine() {
     const status = await this.getStatus();
+    if (this.isRemoteEngine()) {
+      if (status.isRunning) {
+        return { success: true, message: `Connected to remote voice engine at ${this.getEngineBaseUrl()}`, status };
+      }
+      throw new Error(`Remote voice engine unreachable at ${this.getEngineBaseUrl()}/health`);
+    }
+
     if (status.isRunning && status.engine_version === EXPECTED_ENGINE_VERSION) {
       return { success: true, message: 'Voice engine is already running', status };
     }
@@ -60,7 +94,7 @@ class VoiceEngineService {
     if (status.isRunning && status.engine_version !== EXPECTED_ENGINE_VERSION) {
       console.log(`🔄 [VoiceEngine] Detected outdated engine version (${status.engine_version || 'legacy'}). Restarting to v${EXPECTED_ENGINE_VERSION}...`);
       try {
-        await fetch(`${ENGINE_URL}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1000) });
+        await fetch(`${LOCAL_ENGINE_URL}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1000) });
       } catch {}
       if (status.pid) {
         try {
@@ -218,10 +252,15 @@ class VoiceEngineService {
    * @param {string} modelId - 'vasista22/whisper-tamil-small', 'ai4bharat/indicwav2vec-tamil', or 'ai4bharat/indicwav2vec-tamil-int8'
    */
   async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
-    // Ensure engine is running and up to date
-    const status = await this.getStatus();
-    if (!status.isRunning || status.engine_version !== EXPECTED_ENGINE_VERSION) {
-      await this.startEngine();
+    const remote = this.isRemoteEngine();
+    const baseUrl = this.getEngineBaseUrl();
+
+    // Auto-spawn local Python engine only when VOICE_ENGINE_URL is not configured
+    if (!remote) {
+      const status = await this.getStatus();
+      if (!status.isRunning || status.engine_version !== EXPECTED_ENGINE_VERSION) {
+        await this.startEngine();
+      }
     }
 
     const formData = new FormData();
@@ -233,15 +272,19 @@ class VoiceEngineService {
     const query = new URLSearchParams({
       language: 'ta',
       beam_size: String(options.beamSize || 3),
-      model_id: modelId,
-      cpu_cores: options.cpuCores || 4,
-      ram_quota_mb: options.ramQuotaMb || 500,
       denoise: options.denoise !== false ? 'true' : 'false',
     });
+    if (!remote) {
+      query.set('model_id', modelId);
+      query.set('cpu_cores', String(options.cpuCores || 4));
+      query.set('ram_quota_mb', String(options.ramQuotaMb || 500));
+    }
 
-    const res = await fetch(`${ENGINE_URL}/transcribe?${query.toString()}`, {
+    const res = await fetch(`${baseUrl}/transcribe?${query.toString()}`, {
       method: 'POST',
+      headers: this.getAuthHeaders(),
       body: formData,
+      signal: AbortSignal.timeout(60000),
     });
 
     if (!res.ok) {

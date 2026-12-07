@@ -3,8 +3,8 @@ const whatsapp = require('./whatsapp.service');
 const voiceEngine = require('./voiceEngine.service');
 const env = require('../config/env');
 
-// Anti-Spam & Token Optimization Guards (disabled during testing so voice tickets have no rate cap)
-const VOICE_RATE_LIMIT_ENABLED = false;
+// Anti-Spam & Token Optimization Guards (configurable via VOICE_RATE_LIMIT_ENABLED in .env)
+const VOICE_RATE_LIMIT_ENABLED = env.VOICE_RATE_LIMIT_ENABLED;
 const voiceRateLimits = new Map(); // phone -> [timestamp1, timestamp2, ...]
 const MAX_VOICE_NOTES_PER_WINDOW = 5;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes

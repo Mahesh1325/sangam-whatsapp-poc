@@ -13,6 +13,9 @@ module.exports = {
   SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY || '',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   SARVAM_API_KEY: process.env.SARVAM_API_KEY || '',
+  VOICE_ENGINE_URL: (process.env.VOICE_ENGINE_URL || '').trim().replace(/\/+$/, ''),
+  VOICE_ENGINE_API_KEY: (process.env.VOICE_ENGINE_API_KEY || '').trim(),
+  VOICE_RATE_LIMIT_ENABLED: process.env.VOICE_RATE_LIMIT_ENABLED === 'true',
   get GRAPH_URL() {
     return `https://graph.facebook.com/${this.GRAPH_API_VERSION}/${this.PHONE_NUMBER_ID}/messages`;
   },
