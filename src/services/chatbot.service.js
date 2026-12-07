@@ -3,12 +3,12 @@ const whatsapp = require('./whatsapp.service');
 const voiceEngine = require('./voiceEngine.service');
 const env = require('../config/env');
 
-// Anti-Spam & Token Optimization Guards (configurable via VOICE_RATE_LIMIT_ENABLED in .env)
+// Anti-Spam & Token Optimization Guards (all configurable via .env)
 const VOICE_RATE_LIMIT_ENABLED = env.VOICE_RATE_LIMIT_ENABLED;
 const voiceRateLimits = new Map(); // phone -> [timestamp1, timestamp2, ...]
-const MAX_VOICE_NOTES_PER_WINDOW = 5;
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
-const MIN_AUDIO_BUFFER_BYTES = 4000;         // ~1.5 seconds Opus audio threshold
+const MAX_VOICE_NOTES_PER_WINDOW = env.VOICE_RATE_LIMIT_MAX;
+const RATE_LIMIT_WINDOW_MS = env.VOICE_RATE_LIMIT_WINDOW_MINUTES * 60 * 1000;
+const MIN_AUDIO_BUFFER_BYTES = env.MIN_AUDIO_BUFFER_BYTES;
 
 /**
  * Chatbot Service: Handles incoming message logic and conversation state transitions

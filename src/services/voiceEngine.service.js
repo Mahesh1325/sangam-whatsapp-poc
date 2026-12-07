@@ -457,18 +457,25 @@ class VoiceEngineService {
       results.vasista = { error: err.message };
     }
 
-    // 2. IndicWav2Vec Tamil CTC Pure FP32
-    try {
-      results.indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil', options);
-    } catch (err) {
-      results.indicwav2vec = { error: err.message };
-    }
+    // Skip wav2vec models when pointing to remote vasista22-only ASR server
+    if (this.isRemoteEngine()) {
+      const skipped = { error: 'Remote ASR server serves vasista22/whisper-tamil-small only' };
+      results.indicwav2vec = skipped;
+      results.indicwav2vec_int8 = skipped;
+    } else {
+      // 2. IndicWav2Vec Tamil CTC Pure FP32
+      try {
+        results.indicwav2vec = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil', options);
+      } catch (err) {
+        results.indicwav2vec = { error: err.message };
+      }
 
-    // 2b. IndicWav2Vec Tamil CTC Compressed INT8
-    try {
-      results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8', options);
-    } catch (err) {
-      results.indicwav2vec_int8 = { error: err.message };
+      // 2b. IndicWav2Vec Tamil CTC Compressed INT8
+      try {
+        results.indicwav2vec_int8 = await this.transcribeWhisper(audioBuffer, filename, 'ai4bharat/indicwav2vec-tamil-int8', options);
+      } catch (err) {
+        results.indicwav2vec_int8 = { error: err.message };
+      }
     }
 
     // 3. Gemini Cloud

@@ -16,6 +16,9 @@ module.exports = {
   VOICE_ENGINE_URL: (process.env.VOICE_ENGINE_URL || '').trim().replace(/\/+$/, ''),
   VOICE_ENGINE_API_KEY: (process.env.VOICE_ENGINE_API_KEY || '').trim(),
   VOICE_RATE_LIMIT_ENABLED: process.env.VOICE_RATE_LIMIT_ENABLED === 'true',
+  VOICE_RATE_LIMIT_MAX: Math.max(1, parseInt(process.env.VOICE_RATE_LIMIT_MAX || '5', 10)),
+  VOICE_RATE_LIMIT_WINDOW_MINUTES: Math.max(1, parseInt(process.env.VOICE_RATE_LIMIT_WINDOW_MINUTES || '10', 10)),
+  MIN_AUDIO_BUFFER_BYTES: Math.max(0, parseInt(process.env.MIN_AUDIO_BUFFER_BYTES || '4000', 10)),
   get GRAPH_URL() {
     return `https://graph.facebook.com/${this.GRAPH_API_VERSION}/${this.PHONE_NUMBER_ID}/messages`;
   },
