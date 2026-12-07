@@ -30,33 +30,47 @@ class VoiceEngineService {
     return Boolean(env.VOICE_ENGINE_URL);
   }
 
+  isInferenceEndpoint() {
+    return /\/inference$/i.test(this.getEngineBaseUrl());
+  }
+
   getEngineBaseUrl() {
     return env.VOICE_ENGINE_URL || LOCAL_ENGINE_URL;
   }
 
   getAuthHeaders() {
+    if (env.VOICE_ENGINE_AUTH_USER && env.VOICE_ENGINE_API_KEY) {
+      const token = Buffer.from(`${env.VOICE_ENGINE_AUTH_USER}:${env.VOICE_ENGINE_API_KEY}`).toString('base64');
+      return { Authorization: `Basic ${token}` };
+    }
     return env.VOICE_ENGINE_API_KEY ? { 'X-API-Key': env.VOICE_ENGINE_API_KEY } : {};
   }
 
   /**
-   * Check if Python FastAPI Whisper engine (remote or local) is responding
+   * Check if Python FastAPI or whisper.cpp ASR server is responding
    */
   async getStatus() {
     const baseUrl = this.getEngineBaseUrl();
+    const healthUrl = this.isInferenceEndpoint()
+      ? baseUrl.replace(/\/inference$/i, '/')
+      : `${baseUrl}/health`;
     try {
-      const res = await fetch(`${baseUrl}/health`, {
+      const res = await fetch(healthUrl, {
         headers: this.getAuthHeaders(),
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
-        const data = await res.json();
+        const contentType = res.headers.get('content-type') || '';
+        const data = contentType.includes('application/json') ? await res.json() : {};
         const loadedModels = Array.isArray(data.loaded_models)
           ? data.loaded_models
-          : (data.is_loaded && data.model_id ? [data.model_id] : []);
+          : (this.isInferenceEndpoint() || (data.is_loaded && data.model_id)
+              ? [data.model_id || 'vasista22/whisper-tamil-small']
+              : []);
         return {
           isRunning: true,
           isRemote: this.isRemoteEngine(),
-          engine_version: data.engine_version || data.version,
+          engine_version: data.engine_version || data.version || (this.isInferenceEndpoint() ? 'whisper-inference' : undefined),
           loaded_models: loadedModels,
           ...data,
         };
@@ -269,18 +283,27 @@ class VoiceEngineService {
     formData.append('file', blob, filename);
 
     const tStart = Date.now();
-    const query = new URLSearchParams({
-      language: 'ta',
-      beam_size: String(options.beamSize || 3),
-      denoise: options.denoise !== false ? 'true' : 'false',
-    });
-    if (!remote) {
-      query.set('model_id', modelId);
-      query.set('cpu_cores', String(options.cpuCores || 4));
-      query.set('ram_quota_mb', String(options.ramQuotaMb || 500));
+    const inferenceMode = this.isInferenceEndpoint();
+    let requestUrl = '';
+
+    if (inferenceMode) {
+      formData.append('response_format', 'json');
+      requestUrl = baseUrl;
+    } else {
+      const query = new URLSearchParams({
+        language: 'ta',
+        beam_size: String(options.beamSize || 3),
+        denoise: options.denoise !== false ? 'true' : 'false',
+      });
+      if (!remote) {
+        query.set('model_id', modelId);
+        query.set('cpu_cores', String(options.cpuCores || 4));
+        query.set('ram_quota_mb', String(options.ramQuotaMb || 500));
+      }
+      requestUrl = `${baseUrl}/transcribe?${query.toString()}`;
     }
 
-    const res = await fetch(`${baseUrl}/transcribe?${query.toString()}`, {
+    const res = await fetch(requestUrl, {
       method: 'POST',
       headers: this.getAuthHeaders(),
       body: formData,
@@ -294,6 +317,8 @@ class VoiceEngineService {
 
     const data = await res.json();
     const networkLatency = Date.now() - tStart;
+    const rawTranscript = data.transcript ?? data.text ?? '';
+    const cleanedTranscript = String(rawTranscript).replace(/^\s*\.+\s*/, '').trim();
 
     let modelDisplayName = 'vasista22 Tamil Whisper Small';
     let modelType = 'whisper';
@@ -320,12 +345,12 @@ class VoiceEngineService {
       modelDisplayName,
       provider: 'Self-Hosted (CPU)',
       type: modelType,
-      transcript: data.transcript,
-      language: data.language,
+      transcript: cleanedTranscript,
+      language: data.language || 'ta',
       languageConfidence: data.language_confidence,
       accuracyPercent: data.accuracy_percent || 94.0,
       audioDurationSeconds: data.audio_duration_seconds,
-      modelLatencyMs: data.latency_ms,
+      modelLatencyMs: data.latency_ms ?? networkLatency,
       totalLatencyMs: networkLatency,
       rtf: data.rtf,
       cpuPercent: data.cpu_percent,
