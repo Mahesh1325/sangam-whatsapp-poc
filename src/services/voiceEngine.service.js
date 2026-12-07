@@ -30,50 +30,74 @@ class VoiceEngineService {
     return Boolean(env.VOICE_ENGINE_URL);
   }
 
-  isInferenceEndpoint() {
-    return /\/inference$/i.test(this.getEngineBaseUrl());
-  }
-
   getEngineBaseUrl() {
     return env.VOICE_ENGINE_URL || LOCAL_ENGINE_URL;
   }
 
   getAuthHeaders() {
-    if (env.VOICE_ENGINE_AUTH_USER && env.VOICE_ENGINE_API_KEY) {
+    if (env.VOICE_ENGINE_AUTH_USER) {
       const token = Buffer.from(`${env.VOICE_ENGINE_AUTH_USER}:${env.VOICE_ENGINE_API_KEY}`).toString('base64');
       return { Authorization: `Basic ${token}` };
     }
     return env.VOICE_ENGINE_API_KEY ? { 'X-API-Key': env.VOICE_ENGINE_API_KEY } : {};
   }
 
+  isInferenceEndpoint() {
+    return /\/inference$/i.test(this.getEngineBaseUrl());
+  }
+
+  getHealthUrl() {
+    const baseUrl = this.getEngineBaseUrl();
+    if (/\/(inference|transcribe)$/i.test(baseUrl)) {
+      return `${new URL(baseUrl).origin}/health`;
+    }
+    return `${baseUrl}/health`;
+  }
+
   /**
-   * Check if Python FastAPI or whisper.cpp ASR server is responding
+   * Check if Python FastAPI or whisper.cpp STT engine (remote or local) is responding
    */
   async getStatus() {
     const baseUrl = this.getEngineBaseUrl();
-    const healthUrl = this.isInferenceEndpoint()
-      ? baseUrl.replace(/\/inference$/i, '/')
-      : `${baseUrl}/health`;
     try {
-      const res = await fetch(healthUrl, {
+      const res = await fetch(this.getHealthUrl(), {
         headers: this.getAuthHeaders(),
         signal: AbortSignal.timeout(4000),
       });
       if (res.ok) {
-        const contentType = res.headers.get('content-type') || '';
-        const data = contentType.includes('application/json') ? await res.json() : {};
+        const text = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { status: 'ready', model_id: 'vasista22/whisper-tamil-small', is_loaded: true };
+        }
         const loadedModels = Array.isArray(data.loaded_models)
           ? data.loaded_models
-          : (this.isInferenceEndpoint() || (data.is_loaded && data.model_id)
-              ? [data.model_id || 'vasista22/whisper-tamil-small']
-              : []);
+          : (data.is_loaded && data.model_id ? [data.model_id] : []);
         return {
           isRunning: true,
           isRemote: this.isRemoteEngine(),
-          engine_version: data.engine_version || data.version || (this.isInferenceEndpoint() ? 'whisper-inference' : undefined),
+          engine_version: data.engine_version || data.version,
           loaded_models: loadedModels,
           ...data,
         };
+      }
+      // Some whisper.cpp /inference deployments only expose /inference and / (not /health)
+      if (this.isInferenceEndpoint() && res.status === 404) {
+        const rootRes = await fetch(new URL(baseUrl).origin, {
+          headers: this.getAuthHeaders(),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (rootRes.ok) {
+          return {
+            isRunning: true,
+            isRemote: true,
+            status: 'ready',
+            model_id: 'vasista22/whisper-tamil-small',
+            loaded_models: ['vasista22/whisper-tamil-small'],
+          };
+        }
       }
     } catch {
       // not running or unreachable
@@ -283,12 +307,12 @@ class VoiceEngineService {
     formData.append('file', blob, filename);
 
     const tStart = Date.now();
-    const inferenceMode = this.isInferenceEndpoint();
-    let requestUrl = '';
+    const isInference = remote && this.isInferenceEndpoint();
+    let targetUrl;
 
-    if (inferenceMode) {
+    if (isInference) {
       formData.append('response_format', 'json');
-      requestUrl = baseUrl;
+      targetUrl = baseUrl;
     } else {
       const query = new URLSearchParams({
         language: 'ta',
@@ -300,14 +324,15 @@ class VoiceEngineService {
         query.set('cpu_cores', String(options.cpuCores || 4));
         query.set('ram_quota_mb', String(options.ramQuotaMb || 500));
       }
-      requestUrl = `${baseUrl}/transcribe?${query.toString()}`;
+      const cleanEndpoint = /\/transcribe$/i.test(baseUrl) ? baseUrl : `${baseUrl}/transcribe`;
+      targetUrl = `${cleanEndpoint}?${query.toString()}`;
     }
 
-    const res = await fetch(requestUrl, {
+    const res = await fetch(targetUrl, {
       method: 'POST',
       headers: this.getAuthHeaders(),
       body: formData,
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(90000),
     });
 
     if (!res.ok) {
@@ -317,8 +342,8 @@ class VoiceEngineService {
 
     const data = await res.json();
     const networkLatency = Date.now() - tStart;
-    const rawTranscript = data.transcript ?? data.text ?? '';
-    const cleanedTranscript = String(rawTranscript).replace(/^\s*\.+\s*/, '').trim();
+    const rawTranscript = (data.transcript ?? data.text ?? '').trim();
+    const normalizedTranscript = rawTranscript.replace(/^\.(?!\d)/, '').trim();
 
     let modelDisplayName = 'vasista22 Tamil Whisper Small';
     let modelType = 'whisper';
@@ -345,12 +370,12 @@ class VoiceEngineService {
       modelDisplayName,
       provider: 'Self-Hosted (CPU)',
       type: modelType,
-      transcript: cleanedTranscript,
-      language: data.language || 'ta',
+      transcript: normalizedTranscript,
+      language: data.language,
       languageConfidence: data.language_confidence,
       accuracyPercent: data.accuracy_percent || 94.0,
       audioDurationSeconds: data.audio_duration_seconds,
-      modelLatencyMs: data.latency_ms ?? networkLatency,
+      modelLatencyMs: data.latency_ms,
       totalLatencyMs: networkLatency,
       rtf: data.rtf,
       cpuPercent: data.cpu_percent,
