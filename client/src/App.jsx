@@ -219,7 +219,7 @@ export default function App() {
               fontWeight: '700',
               boxShadow: activeTab === 'voicelab' ? '0 4px 12px rgba(37, 99, 235, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)'
             }}>
-            <Mic size={16} /> 🔬 Voice Lab & Benchmarks
+            <Mic size={16} /> 🎙️ Voice Tester
           </button>
         </div>
 
