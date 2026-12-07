@@ -35,11 +35,40 @@ class VoiceEngineService {
   }
 
   getAuthHeaders() {
-    if (env.VOICE_ENGINE_AUTH_USER) {
-      const token = Buffer.from(`${env.VOICE_ENGINE_AUTH_USER}:${env.VOICE_ENGINE_API_KEY}`).toString('base64');
-      return { Authorization: `Basic ${token}` };
+    const authType = env.VOICE_ENGINE_AUTH_TYPE;
+    if (authType === 'none') return {};
+
+    // Basic Auth via VOICE_ENGINE_BASIC_AUTH ("user:pass" or pre-encoded base64) or AUTH_USER + AUTH_PASS/API_KEY
+    const basicRaw = env.VOICE_ENGINE_BASIC_AUTH;
+    const authPass = env.VOICE_ENGINE_AUTH_PASS || env.VOICE_ENGINE_API_KEY;
+    const isBasic = authType === 'basic' || Boolean(basicRaw) || Boolean(env.VOICE_ENGINE_AUTH_USER);
+
+    if (isBasic) {
+      let token = '';
+      if (basicRaw) {
+        token = basicRaw.includes(':') ? Buffer.from(basicRaw).toString('base64') : basicRaw;
+      } else if (env.VOICE_ENGINE_AUTH_USER || authPass) {
+        if (!authPass) {
+          console.warn('⚠️ [VoiceEngine] Basic Auth user is set, but VOICE_ENGINE_AUTH_PASS / VOICE_ENGINE_API_KEY is empty.');
+        }
+        token = Buffer.from(`${env.VOICE_ENGINE_AUTH_USER}:${authPass}`).toString('base64');
+      }
+      if (!token) return {};
+      const headerName = env.VOICE_ENGINE_AUTH_HEADER || 'Authorization';
+      return { [headerName]: `Basic ${token}` };
     }
-    return env.VOICE_ENGINE_API_KEY ? { 'X-API-Key': env.VOICE_ENGINE_API_KEY } : {};
+
+    if (authType === 'bearer' && authPass) {
+      const headerName = env.VOICE_ENGINE_AUTH_HEADER || 'Authorization';
+      return { [headerName]: `Bearer ${authPass}` };
+    }
+
+    if (env.VOICE_ENGINE_API_KEY) {
+      const headerName = env.VOICE_ENGINE_AUTH_HEADER || 'X-API-Key';
+      return { [headerName]: env.VOICE_ENGINE_API_KEY };
+    }
+
+    return {};
   }
 
   isInferenceEndpoint() {
@@ -133,11 +162,11 @@ class VoiceEngineService {
       console.log(`🔄 [VoiceEngine] Detected outdated engine version (${status.engine_version || 'legacy'}). Restarting to v${EXPECTED_ENGINE_VERSION}...`);
       try {
         await fetch(`${LOCAL_ENGINE_URL}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1000) });
-      } catch {}
+      } catch { }
       if (status.pid) {
         try {
           require('child_process').execSync(`taskkill /F /PID ${status.pid}`, { stdio: 'ignore' });
-        } catch {}
+        } catch { }
       }
       await new Promise((resolve) => setTimeout(resolve, 600));
     }
@@ -158,11 +187,11 @@ class VoiceEngineService {
             try {
               execSync(`taskkill /F /PID ${pid}`);
               console.log(`🧹 [VoiceEngine] Cleared stale process on port 5005 (PID ${pid})`);
-            } catch {}
+            } catch { }
           }
         }
       }
-    } catch {}
+    } catch { }
 
     console.log('🚀 [VoiceEngine] Spawning Python faster-whisper service on port 5005...');
 
