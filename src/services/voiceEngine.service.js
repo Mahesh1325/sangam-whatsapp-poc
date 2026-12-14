@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const env = require('../config/env');
+const audioChunker = require('../utils/audioChunker');
 
 const SAMPLES_DIR = path.resolve(__dirname, '../../sarvam_samples');
 
@@ -142,18 +143,17 @@ class VoiceEngineService {
   }
 
   /**
-   * Transcribe audio via remote ASR /inference endpoint (HTTP Basic Auth + response_format=json)
+   * Send a single audio buffer to the remote ASR /inference endpoint.
    */
-  async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
+  async sendInferenceRequest(audioBuffer, filename = 'audio.wav', mimeType = 'audio/wav') {
     const inferenceUrl = this.getInferenceUrl();
     const formData = new FormData();
-    const cleanMime = (options.mimeType || 'audio/wav').split(';')[0].trim() || 'audio/wav';
+    const cleanMime = (mimeType || 'audio/wav').split(';')[0].trim() || 'audio/wav';
     const blob = new Blob([audioBuffer], { type: cleanMime });
 
     formData.append('file', blob, filename);
     formData.append('response_format', 'json');
 
-    const tStart = Date.now();
     const res = await fetch(inferenceUrl, {
       method: 'POST',
       headers: this.getAuthHeaders(),
@@ -167,24 +167,92 @@ class VoiceEngineService {
     }
 
     const data = await res.json();
-    const totalLatency = Date.now() - tStart;
     const transcript = String(data.text ?? data.transcript ?? '').trim();
+    return { transcript, rawData: data };
+  }
+
+  /**
+   * Transcribe audio via remote ASR /inference endpoint, automatically splitting
+   * recordings longer than VOICE_CHUNK_MAX_SECONDS at quiet pauses into 9-12s WAV chunks.
+   */
+  async transcribeWhisper(audioBuffer, filename = 'audio.wav', modelId = 'vasista22/whisper-tamil-small', options = {}) {
+    const cleanMime = (options.mimeType || 'audio/wav').split(';')[0].trim() || 'audio/wav';
+    const minSec = env.VOICE_CHUNK_MIN_SECONDS;
+    const maxSec = env.VOICE_CHUNK_MAX_SECONDS;
+    const maxDurationSeconds = Number(options.maxDurationSeconds ?? 0) || 0;
+
+    const tStart = Date.now();
+    let audioDurationSeconds = null;
+    let chunksProcessed = 1;
+    let transcript = '';
+    let lastRawData = {};
+
+    let pcmBuffer = null;
+    try {
+      pcmBuffer = await audioChunker.decodeAudioToPcm16k(audioBuffer, filename);
+      audioDurationSeconds = audioChunker.getPcmDurationSeconds(pcmBuffer);
+    } catch (decodeErr) {
+      console.warn(`⚠️ [VoiceEngine] Audio decode skipped for '${filename}' (${decodeErr.message}); sending raw buffer.`);
+    }
+
+    if (pcmBuffer && maxDurationSeconds > 0 && audioDurationSeconds > maxDurationSeconds) {
+      const err = new Error(
+        `Voice note duration (${audioDurationSeconds}s) exceeds maximum allowed (${maxDurationSeconds}s).`
+      );
+      err.code = 'VOICE_DURATION_EXCEEDED';
+      err.durationSeconds = audioDurationSeconds;
+      err.maxDurationSeconds = maxDurationSeconds;
+      throw err;
+    }
+
+    if (pcmBuffer && audioDurationSeconds > maxSec) {
+      const { chunks } = audioChunker.splitPcmAtQuietPauses(pcmBuffer, { minSec, maxSec });
+      chunksProcessed = chunks.length;
+      console.log(
+        `✂️ [VoiceEngine] Splitting ${audioDurationSeconds}s audio ('${filename}') into ${chunks.length} pause-aligned chunks...`
+      );
+
+      const parts = [];
+      for (const chunk of chunks) {
+        const chunkRes = await this.sendInferenceRequest(
+          chunk.wavBuffer,
+          `chunk_${chunk.index}.wav`,
+          'audio/wav'
+        );
+        lastRawData = chunkRes.rawData;
+        if (chunkRes.transcript) {
+          parts.push(chunkRes.transcript);
+        }
+      }
+      transcript = parts.join(' ').replace(/\s+/g, ' ').trim();
+    } else {
+      // Normalize short non-WAV audio to 16kHz WAV when decoded so remote ASR handles any container cleanly
+      const uploadBuffer = pcmBuffer ? audioChunker.buildWavBuffer(pcmBuffer) : audioBuffer;
+      const uploadName = pcmBuffer ? 'audio_16k.wav' : filename;
+      const uploadMime = pcmBuffer ? 'audio/wav' : cleanMime;
+      const singleRes = await this.sendInferenceRequest(uploadBuffer, uploadName, uploadMime);
+      transcript = singleRes.transcript;
+      lastRawData = singleRes.rawData;
+    }
+
+    const totalLatency = Date.now() - tStart;
 
     return {
-      model_id: data.model_id || modelId,
+      model_id: lastRawData.model_id || modelId,
       modelDisplayName: 'vasista22 Tamil Whisper Small',
       provider: 'Remote Server',
       type: 'whisper',
       transcript,
       fileName: filename,
       audioSizeBytes: audioBuffer.length,
-      language: data.language || 'ta',
-      languageConfidence: data.language_confidence ?? null,
-      accuracyPercent: data.accuracy_percent ?? null,
-      audioDurationSeconds: data.audio_duration_seconds ?? null,
-      modelLatencyMs: data.latency_ms ?? null,
+      language: lastRawData.language || 'ta',
+      languageConfidence: lastRawData.language_confidence ?? null,
+      accuracyPercent: lastRawData.accuracy_percent ?? null,
+      audioDurationSeconds: lastRawData.audio_duration_seconds ?? audioDurationSeconds,
+      chunksProcessed,
+      modelLatencyMs: lastRawData.latency_ms ?? null,
       totalLatencyMs: totalLatency,
-      denoiseApplied: Boolean(data.denoise_applied),
+      denoiseApplied: Boolean(lastRawData.denoise_applied),
     };
   }
 
@@ -221,7 +289,12 @@ class VoiceEngineService {
         mimeType: cleanMime,
       });
     } catch (err) {
-      return { error: err.message };
+      return {
+        error: err.message,
+        errorCode: err.code || null,
+        durationSeconds: err.durationSeconds || null,
+        maxDurationSeconds: err.maxDurationSeconds || null,
+      };
     }
   }
 

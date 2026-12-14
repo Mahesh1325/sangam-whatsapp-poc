@@ -6,7 +6,7 @@ const router = express.Router();
 
 // Middleware for raw audio uploads (e.g., from browser microphone MediaRecorder or file upload)
 const rawAudioParser = express.raw({
-  type: ['audio/*', 'application/octet-stream', 'video/ogg', 'video/webm', 'video/mp4'],
+  type: ['audio/*', 'application/ogg', 'application/octet-stream', 'video/ogg', 'video/webm', 'video/mp4', 'video/3gpp'],
   limit: '25mb',
 });
 
@@ -60,7 +60,12 @@ function extractAudioInput(req) {
 
   if (Buffer.isBuffer(req.body) && req.body.length > 0) {
     audioBuffer = req.body;
-    filename = req.headers['x-filename'] || 'live_voice.webm';
+    const rawHeaderName = req.headers['x-filename'] || 'live_voice.webm';
+    try {
+      filename = decodeURIComponent(rawHeaderName);
+    } catch {
+      filename = rawHeaderName;
+    }
   } else if (req.body && req.body.sampleFilename) {
     const samplePath = voiceEngine.getSamplePath(req.body.sampleFilename);
     if (samplePath) {

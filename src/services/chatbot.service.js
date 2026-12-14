@@ -482,11 +482,24 @@ class ChatbotService {
       return;
     }
 
-    // 2. Transcribe using self-hosted vasista22/whisper-tamil-small
+    // 2. Transcribe using self-hosted vasista22/whisper-tamil-small (auto-chunked at pauses > 12s)
     const result = await voiceEngine.transcribeWhatsAppVoice(
       media.buffer,
-      media.mimeType || mimeType
+      media.mimeType || mimeType,
+      { maxDurationSeconds: env.VOICE_MAX_DURATION_SECONDS }
     );
+
+    if (result?.errorCode === 'VOICE_DURATION_EXCEEDED') {
+      await whatsapp.sendReplyButtons(
+        phone,
+        `Your voice note (${Math.round(result.durationSeconds)}s) exceeds the ${result.maxDurationSeconds}-second limit. Please send a shorter voice note or use the ticket form below:`,
+        [
+          { id: 'MENU_TICKET', title: 'Raise Ticket' },
+          { id: 'MENU_MAIN', title: 'Main Menu' },
+        ]
+      );
+      return;
+    }
 
     const transcript = !result?.error ? result?.transcript?.trim() : '';
 

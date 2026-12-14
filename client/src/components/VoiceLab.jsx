@@ -154,7 +154,7 @@ export default function VoiceLab() {
         reqBody = JSON.stringify({ sampleFilename: selectedSample });
       } else if (audioBlob) {
         reqHeaders['Content-Type'] = audioBlob.type || 'audio/wav';
-        reqHeaders['x-filename'] = audioBlob.name || 'live_voice.webm';
+        reqHeaders['x-filename'] = encodeURIComponent(audioBlob.name || 'live_voice.webm');
         reqBody = audioBlob;
       } else {
         throw new Error('Please select a sample, record audio, or upload a file first.');
@@ -701,7 +701,7 @@ export default function VoiceLab() {
                 {result.modelDisplayName || result.model_id || 'vasista22 Tamil Whisper'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                Processed remotely by deployed ASR server
+                Processed remotely by deployed ASR server{result.chunksProcessed > 1 ? ` (${result.chunksProcessed} chunks)` : ''}
               </div>
             </div>
           </div>

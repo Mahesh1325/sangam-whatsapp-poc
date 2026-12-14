@@ -20,6 +20,9 @@ module.exports = {
   VOICE_RATE_LIMIT_MAX: Math.max(1, parseInt(process.env.VOICE_RATE_LIMIT_MAX || '5', 10)),
   VOICE_RATE_LIMIT_WINDOW_MINUTES: Math.max(1, parseInt(process.env.VOICE_RATE_LIMIT_WINDOW_MINUTES || '10', 10)),
   MIN_AUDIO_BUFFER_BYTES: Math.max(0, parseInt(process.env.MIN_AUDIO_BUFFER_BYTES || '4000', 10)),
+  VOICE_CHUNK_MIN_SECONDS: Math.max(4, parseFloat(process.env.VOICE_CHUNK_MIN_SECONDS || '9')),
+  VOICE_CHUNK_MAX_SECONDS: Math.max(6, parseFloat(process.env.VOICE_CHUNK_MAX_SECONDS || '12')),
+  VOICE_MAX_DURATION_SECONDS: Math.max(0, parseFloat(process.env.VOICE_MAX_DURATION_SECONDS || '0')),
   get GRAPH_URL() {
     return `https://graph.facebook.com/${this.GRAPH_API_VERSION}/${this.PHONE_NUMBER_ID}/messages`;
   },
